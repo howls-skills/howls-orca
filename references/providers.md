@@ -32,7 +32,7 @@ models:                             # tier → model; hard = model lập plan ta
 | Chọn account (đầu `--command`) | `eval "$(hag env <acct>)"` | `eval "$(hcx env <acct>)"` | `eval "$(hcc env <acct>)"` |
 | Quota | `hag quota` — % **còn lại** (5h, weekly), theo nhóm model | `hcx quota` — % **đã dùng** (5h, 7d) | `hcc quota` — % **đã dùng** (5h, 7d) |
 | Còn quota khi | > 0% còn lại cả 5h và weekly của nhóm cần | < 100% đã dùng cả 5h và 7d | < 100% đã dùng cả 5h và 7d |
-| Skill global | `~/.gemini/config/skills.json` → `~/.agents/skills` (mục 4) | `~/.codex/skills` | `~/.claude/skills` |
+| Skill global | `~/.gemini/config/skills.json` → `~/.agents/skills` (mục 4) | `~/.agents/skills` (codex đọc trực tiếp) hoặc `~/.codex/skills` | `~/.claude/skills` |
 | Skill project | `<repo>/.agents/skills` | `<repo>/.agents/skills` | `<repo>/.claude/skills` (symlink) |
 
 Nhóm quota agy: flash → "Gemini Models"; opus, sonnet → "Claude and GPT models" (chung một nhóm). `hag quota` không in nhóm nào thì coi nhóm đó còn quota.
@@ -56,7 +56,7 @@ Hết quota giữa chừng (lệnh chờ về mà file output thiếu `STATUS:`,
 Cài bộ howls-team bằng `npx skills` cho cả ba provider:
 
 ```bash
-# global (bản gốc ~/.agents/skills; symlink ~/.claude/skills, ~/.codex/skills)
+# global (bản gốc ~/.agents/skills, agy + codex đọc ở đây; claude dùng plugin hoặc symlink ~/.claude/skills)
 npx skills add https://scm.howlpendragon.io.vn/howls-skills/<repo>.git -g -a claude-code -a codex -a antigravity-cli -y
 # hoặc project (bản gốc <repo>/.agents/skills; symlink <repo>/.claude/skills)
 npx skills add https://scm.howlpendragon.io.vn/howls-skills/<repo>.git -a claude-code -a codex -a antigravity-cli -y

@@ -2,6 +2,12 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.4.1] - 2026-11-12
+
+### Fixed
+
+- Khối Phase 0.2 kiểm skill codex ở cả `~/.agents/skills` (codex đọc trực tiếp thư mục này, `npx skills -g -a codex` không còn symlink sang `~/.codex/skills`); trước đây báo `skill codex: thiếu …` sai.
+
 ## [0.4.0] - 2026-11-12
 
 ### Fixed
