@@ -1,6 +1,6 @@
 # howls-orca
 
-Plugin chứa skill **`pm-orca`** — vai PM của bộ **howls-team**, kênh thực thi bằng terminal **Orca** ([stablyai/orca](https://github.com/stablyai/orca), app desktop + CLI `orca`) cho `pm-orchestrate` (howls-pm). Cùng vai, workflow, brief và giao thức worker với [`pm-herdr`](https://scm.howlpendragon.io.vn/howls-skills/howls-herdr); chỉ khác kênh: mỗi vai là một terminal tab Orca thay vì một pane Herdr.
+Plugin chứa skill **`pm-orca`** — vai PM của bộ **howls-team**, kênh thực thi bằng terminal **Orca** ([stablyai/orca](https://github.com/stablyai/orca), app desktop + CLI `orca`) cho `pm-orchestrate` (howls-pm). Cùng vai, workflow, brief và giao thức worker với [`pm-herdr`](https://scm.howlpendragon.io.vn/howls-skills/howls-herdr); chỉ khác kênh: một run (một epic) là một tab Orca, mỗi vai là một pane split trong tab đó; tab mới chỉ khi làm epic khác.
 
 Chọn kênh nào: đang ngồi trong Herdr → `pm-herdr`. Muốn giao diện Orca (diff, app mobile, nhiều worktree một cửa sổ) → `pm-orca`.
 
@@ -25,7 +25,7 @@ Như `pm-herdr`: mọi vai, mọi task dùng chung thứ tự agy > codex > clau
 
 | | pm-herdr | pm-orca |
 |---|---|---|
-| Mở worker | `herdr pane split` + `herdr agent start` | `orca terminal create --worktree path:… --title … --command …` |
+| Mở worker | `herdr pane split` + `herdr agent start` | `orca terminal split --terminal <pane neo> --command 'cd <cwd> && …'` trong tab của run (`terminal create` chỉ để tạo tab cho một run khi PM chạy ngoài Orca) |
 | Giao + chờ | `herdr agent prompt --wait` | `orca terminal send --enter --wait-submit` + `orca terminal wait --for tui-idle` (nền) |
 | Hộp thoại | trạng thái `blocked` | `blockedReason` trong kết quả `wait` |
 | Worktree | `.howl/.wt/<slug>-dev-k` (git) | như trái; repo đăng ký với Orca, bật hiện worktree ngoài |

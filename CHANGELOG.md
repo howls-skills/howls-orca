@@ -2,6 +2,13 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.3.0] - 2026-11-12
+
+### Changed
+
+- **BREAKING:** một run (một epic) = một tab Orca; mỗi vai là một pane `orca terminal split` trong tab đó, thư mục làm việc đặt bằng `cd` đầu `--command`. Trước đây mỗi vai một tab. Tab mới chỉ khi làm epic khác. PM chạy trong Orca thì split ngay từ pane của PM.
+- Nhãn pane đặt bằng `terminal set-pane-title`; tab mang tên `<slug>`. Đóng từng pane bằng `terminal close --terminal`, không dùng `--tab`.
+
 ## [0.2.0] - 2026-11-12
 
 ### Changed

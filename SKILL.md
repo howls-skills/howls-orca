@@ -1,18 +1,18 @@
 ---
 name: pm-orca
-description: 'Vai PM, kênh thực thi bằng terminal Orca (stablyai/orca) cho pm-orchestrate — vai và workflow lấy từ pm-orchestrate (`## Roles`, `flow.md`); PM mở một terminal Orca (gọi là pane) khi một bước cần vai (`ba`, `dev-k`, `tester-k`, `devops`), giao brief, duyệt plan worker, chờ bằng `orca terminal wait --for tui-idle` chạy nền không polling, giữ pane ấm để tái dùng cho việc sau của cùng vai, đóng khi vai hết việc trong run; nhãn pane `<role> - <provider> <model> - <account>`. Pane gốc chạy claude; worker chạy claude, codex hoặc agy; mọi vai dùng chung thứ tự provider agy > codex > claude trong `.howl/orca.yaml` (chỉ đổi provider khi mọi account của provider hiện tại hết quota), worktree PM tự tạo ở `.howl/.wt/`. Worker chạy bypass quyền, model theo tier (agy: dễ / vừa dùng Gemini, plan task khó dùng opus / sonnet rồi code bằng Gemini); hết quota xoay account (hag, hcx, hcc), hết mọi account thì đổi provider theo thứ tự agy > codex > claude. Kích hoạt khi nói "chạy team orca", "pm-orca", "howls-orca", "điều phối team qua orca", "orca pm", "giao dev qua orca". Yêu cầu app Orca đang chạy và CLI `orca`. Commands: none (invoke by name). Not for: SRS / design (ba-srs, ba-design), code (dev-implement), test (tester-run), deploy (devops-deploy), việc một agent làm được (pm-orchestrate), chạy team trong Herdr (pm-herdr), mailbox `orca orchestration` (skill orchestration của Orca).'
+description: 'Vai PM, kênh thực thi bằng terminal Orca (stablyai/orca) cho pm-orchestrate — vai và workflow lấy từ pm-orchestrate (`## Roles`, `flow.md`); một run (một epic) = MỘT tab Orca, mỗi vai là một pane split trong tab đó (tab mới chỉ khi làm epic khác); PM split pane khi một bước cần vai (`ba`, `dev-k`, `tester-k`, `devops`), giao brief, duyệt plan worker, chờ bằng `orca terminal wait --for tui-idle` chạy nền không polling, giữ pane ấm để tái dùng cho việc sau của cùng vai, đóng khi vai hết việc trong run; nhãn pane `<role> - <provider> <model> - <account>`. Pane gốc chạy claude; worker chạy claude, codex hoặc agy; mọi vai dùng chung thứ tự provider agy > codex > claude trong `.howl/orca.yaml` (chỉ đổi provider khi mọi account của provider hiện tại hết quota), worktree PM tự tạo ở `.howl/.wt/`. Worker chạy bypass quyền, model theo tier (agy: dễ / vừa dùng Gemini, plan task khó dùng opus / sonnet rồi code bằng Gemini); hết quota xoay account (hag, hcx, hcc), hết mọi account thì đổi provider theo thứ tự agy > codex > claude. Kích hoạt khi nói "chạy team orca", "pm-orca", "howls-orca", "điều phối team qua orca", "orca pm", "giao dev qua orca". Yêu cầu app Orca đang chạy và CLI `orca`. Commands: none (invoke by name). Not for: SRS / design (ba-srs, ba-design), code (dev-implement), test (tester-run), deploy (devops-deploy), việc một agent làm được (pm-orchestrate), chạy team trong Herdr (pm-herdr), mailbox `orca orchestration` (skill orchestration của Orca).'
 argument-hint: <mô tả tính năng cần làm>
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # pm-orca
 
 Override dự án: có `.claude/skills/pm-orca-x-*/SKILL.md` trong dự án thì đọc trước; luật trong đó thắng file này.
 
-Bạn chạy trên pane gốc (claude; trong hay ngoài app Orca đều được) và là PM. "Pane" trong skill này = một terminal tab của Orca, định danh bằng handle `term_…`. Vai, ranh giới vai: bảng `## Roles` + Dispatch table của `pm-orchestrate`. Workflow, gate, ledger: `flow.md` / `run-state.md` của `pm-orchestrate` — skill này không chép lại. Skill này chỉ là **kênh thực thi**: bước nào cần một vai thì mở pane cho vai đó, giao brief, kiểm kết quả, đóng pane. Bạn KHÔNG viết SRS, design, code, test case, không chạy test, không deploy.
+Bạn chạy trên pane gốc (claude; trong hay ngoài app Orca đều được) và là PM. Một run (một epic, một `<slug>`) = MỘT tab Orca; mỗi vai trong run là một pane split trong tab đó, định danh bằng handle `term_…`. KHÔNG mở tab mới cho từng vai: tab mới chỉ dành cho việc làm một epic khác (slug khác). Vai, ranh giới vai: bảng `## Roles` + Dispatch table của `pm-orchestrate`. Workflow, gate, ledger: `flow.md` / `run-state.md` của `pm-orchestrate` — skill này không chép lại. Skill này chỉ là **kênh thực thi**: bước nào cần một vai thì mở pane cho vai đó, giao brief, kiểm kết quả, đóng pane. Bạn KHÔNG viết SRS, design, code, test case, không chạy test, không deploy.
 
-Trước lệnh `orca` đầu tiên: đọc [references/orca-ops.md](references/orca-ops.md) và [references/providers.md](references/providers.md). Cú pháp gốc của CLI: `orca --help`, `orca skills get orca-cli --full` (bản khớp version app đang cài). Không dùng `orca orchestration`, `orca worktree create`, `orca agent launch`: skill này tự tạo worktree bằng git và tự khởi động agent bằng `terminal create --command`.
+Trước lệnh `orca` đầu tiên: đọc [references/orca-ops.md](references/orca-ops.md) và [references/providers.md](references/providers.md). Cú pháp gốc của CLI: `orca --help`, `orca skills get orca-cli --full` (bản khớp version app đang cài). Không dùng `orca orchestration`, `orca worktree create`, `orca agent launch`: skill này tự tạo worktree bằng git và tự khởi động agent bằng `--command` của `terminal split` / `terminal create`.
 
 `<SKILL_DIR>` = thư mục chứa SKILL.md này. `<TEAM>` = `<ROOT>/.howl/orca/<slug>` — worker.md, brief, plan worker, report, review, log của team chỉ nằm ở đây. Đầu ra của vai (SRS, batch bug/fix, bằng chứng, deploy) nằm ở `.howl/<vai>/` do skill của vai đó quy định.
 
@@ -89,7 +89,7 @@ Skill: mỗi provider tự nạp skill howls-team (global hoặc project) và sk
 
 Cross review = một pane `dev-k` khác người code chạy `dev-review`.
 
-- **Nhãn**: `<role> - <provider> <model> - <account>` (vd `dev-1 - agy gemini-3.8-flash-high - backup1`); đặt bằng `--title` lúc tạo, đổi bằng `orca terminal rename`. Cờ khởi động theo provider: [providers.md](references/providers.md) mục 2.
+- **Nhãn**: `<role> - <provider> <model> - <account>` (vd `dev-1 - agy gemini-3.8-flash-high - backup1`); đặt và đổi bằng `orca terminal set-pane-title`; tab của run mang tên `<slug>`. Cờ khởi động theo provider: [providers.md](references/providers.md) mục 2.
 - **Tier** (cột `Tier` của task plan; cửa (c) bạn tự xếp): `hard` = xuyên module, data model, public API, bảo mật, concurrency, thuật toán không có khuôn mẫu trong repo; `medium` = logic mới trong một module hoặc có khuôn mẫu sẵn; `easy` = sửa nhỏ, cơ học.
 - **Vòng đời**: mở khi bước cần (0.4) → giao brief → `DONE` đã kiểm (diff / merge / output) → pane ở lại `idle` → việc sau của cùng vai, cùng cwd (task kế cùng model, fix batch của task nó code, retest, report) giao cho chính pane đó: không cold start, worker còn ngữ cảnh. Brief vẫn tự đủ (agent có thể đã chết). Mở pane mới chỉ khi: pane cùng vai đều bận, cần model / provider khác (tier khác, cross review ≠ người code, leo tier, fallback provider), hoặc agent chết. Đóng (orca-ops.md mục 6) khi vai hết việc trong run: `ba` sau Gate 1, `dev-k` / `tester-k` / `devops` cuối run (hoặc khi task plan còn lại không có việc cho model của pane). Worktree `<ROOT>/.howl/.wt/<slug>-dev-k` gắn với pane `dev-k`; brief sau vẫn có bước "Chuẩn bị: `git merge feat/<slug>`".
 - **Quy tắc vàng**: mỗi worktree chỉ MỘT agent ghi tại một thời điểm; task cùng wave không sửa chung file; một batch fix chỉ một dev ghi tại một thời điểm. Task độc lập cùng wave → song song tới `MAX_PARALLEL_DEVS`; module tách biệt → mỗi module một `tester-k`, tới `MAX_PARALLEL_TESTERS`.
@@ -192,22 +192,37 @@ Khối dừng giữa chừng hoặc worker.md còn `{{` → dừng, báo user k�
 
 ### 0.4 Công thức "Mở pane cho một vai"
 
+Một run = một tab. Pane team đầu tiên của run tạo ra tab (hoặc split từ pane PM); mọi pane sau là split trong chính tab đó.
+
 ```bash
 set -euo pipefail
 ORCA="<ORCA trong team.env>"
 # dev-k / devops: tạo worktree nếu chưa có (<WT> = <ROOT>/.howl/.wt/<slug>-dev-k | <ROOT>/.howl/.wt/<slug>-devops, nhánh feat/<slug>-dev-k | feat/<slug>-devops)
 [ -d "<WT>" ] || git -C <ROOT> worktree add -b "<nhánh>" "<WT>" "feat/<slug>"
-# --worktree: path:<WT> (dev-k / devops ghi code) hoặc path:<ROOT> (ba, tester-k, review, bước 6). tester-k: thêm `cd <ROOT>/.howl && ` đầu --command
-# --command chạy trong zsh tương tác của user: LUÔN `command <cli>` để bỏ qua alias / function; <tool> = hag | hcx | hcc
-H=$("$ORCA" terminal create --worktree "path:<WT | ROOT>" --title "<name> - <provider> <model> - <acct>" \
-      --command 'eval "$(<tool> env <acct>)" && command <agy|codex|claude> <cờ theo providers.md mục 2>' --json | jq -r '.result.terminal.handle')
+# CMD: mọi pane thuộc tab ở <ROOT>, nên LUÔN `cd <thư mục làm việc của vai (§ 5)>` trước. Shell là zsh tương tác của user:
+# LUÔN `command <cli>` để bỏ qua alias / function; <tool> = hag | hcx | hcc
+CMD='cd <cwd của vai> && eval "$(<tool> env <acct>)" && command <agy|codex|claude> <cờ theo providers.md mục 2>'
+
+# (a) Run CHƯA có pane team nào:
+#     PM chạy trong Orca ($ORCA_TERMINAL_HANDLE có giá trị) → tab của PM là tab của run: đặt tên tab rồi split pane PM sang phải
+"$ORCA" terminal rename --terminal "$ORCA_TERMINAL_HANDLE" --title "<slug>" --json | jq -c '.ok'
+H=$("$ORCA" terminal split --terminal "$ORCA_TERMINAL_HANDLE" --direction vertical --command "$CMD" --json | jq -r '.result.split.handle')
+#     PM chạy ngoài Orca → tạo tab của run bằng pane đầu tiên
+H=$("$ORCA" terminal create --worktree "path:<ROOT>" --title "<slug>" --command "$CMD" --json | jq -r '.result.terminal.handle')
+# (b) Run ĐÃ có pane team → split pane team mở gần nhất (<ANCHOR>): pane team thứ hai của tab do (a)-ngoài-Orca tạo dùng vertical, còn lại horizontal
+H=$("$ORCA" terminal split --terminal "<ANCHOR>" --direction <vertical|horizontal> --command "$CMD" --json | jq -r '.result.split.handle')
+
 echo "PANE=$H"
+"$ORCA" terminal set-pane-title --terminal "$H" --title "<name> - <provider> <model> - <acct>" --json | jq -c '.ok'
 "$ORCA" terminal wait --terminal "$H" --for tui-idle --timeout-ms 90000 --json | jq -c '.result.wait // .error'
 ```
 
-- `$H` rỗng/`null` → dừng, báo user. `selector_not_found` ngay sau `git worktree add` → chạy lại `terminal create` một lần (Orca chưa quét worktree mới); vẫn lỗi → kiểm `repo set --external-worktree-visibility show` của khối 0.2.
+Chỉ chạy MỘT trong ba dòng `H=` theo tình huống. `vertical` = chia trái / phải, `horizontal` = chia trên / dưới.
+
+- Nhãn pane chỉ để người nhìn: pane đầu tiên của một tab có thể không giữ `paneTitle` (đã gặp trên Orca 1.4.257), và nhãn mất khi app khởi động lại. Nguồn đúng là handle + nhãn ở bảng Panes của `board.md`.
+- `$H` rỗng/`null` → dừng, báo user. KHÔNG `terminal create` thêm tab cho vai thứ hai trở đi; `terminal create` chỉ dùng ở (a)-ngoài-Orca, một lần mỗi run. Run khác (slug khác) → tab riêng của nó.
 - `wait` trả `satisfied: true` → agent sẵn sàng. `satisfied: false` + `blockedReason` → đọc màn hình rồi xử lý theo orca-ops.md mục 3; KHÔNG bấm Enter khi chưa đọc (mặc định của hộp thoại có thể là "Update now"). Ghi pane (handle, nhãn) vào bảng Panes.
-- Giao việc: pane đã mở cùng vai, cùng provider + model, đang `idle` → giao thẳng, bỏ `terminal create` (§ 5 Vòng đời). Brief cần plan: "Đọc <TEAM>/worker.md, rồi CHỈ lập plan cho brief <TEAM>/briefs/<ID>.md (ghi file plan, `STATUS: PLAN_READY`, dừng)". Brief thực hiện ngay: "Đọc <TEAM>/worker.md, rồi thực hiện brief <TEAM>/briefs/<ID>.md". Chờ theo nguyên tắc 3 (§ 6).
+- Giao việc: pane đã mở cùng vai, cùng provider + model, đang `idle` → giao thẳng, không split thêm (§ 5 Vòng đời). Brief cần plan: "Đọc <TEAM>/worker.md, rồi CHỈ lập plan cho brief <TEAM>/briefs/<ID>.md (ghi file plan, `STATUS: PLAN_READY`, dừng)". Brief thực hiện ngay: "Đọc <TEAM>/worker.md, rồi thực hiện brief <TEAM>/briefs/<ID>.md". Chờ theo nguyên tắc 3 (§ 6).
 
 ## 8. Bước flow.md → pane
 

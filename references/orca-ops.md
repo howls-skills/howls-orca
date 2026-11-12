@@ -16,8 +16,8 @@ orca terminal read --terminal <H> --screen --json  # khung hình hiện tại (h
 orca terminal read --terminal <H> --limit 200 --json   # lịch sử output
 
 # Nhãn pane, đóng pane
-orca terminal rename --terminal <H> --title "dev-1 - <provider> <model> - <acct>" --json
-orca terminal close --terminal <H> --json          # chỉ pane team bạn đã mở; KHÔNG dùng `--worktree … --all`
+orca terminal set-pane-title --terminal <H> --title "dev-1 - <provider> <model> - <acct>" --json   # nhãn pane; mất khi app khởi động lại → đặt lại
+orca terminal close --terminal <H> --json          # đóng MỘT pane team bạn đã mở; KHÔNG dùng `--tab` (tab có thể chứa pane PM) hay `--worktree … --all`
 
 # Trả lời hộp thoại (chỉ sau khi đã đọc màn hình)
 orca terminal send --terminal <H> --enter --json           # Enter trần
@@ -57,7 +57,7 @@ Khi lệnh nền thoát, xem output:
 - Mọi hộp thoại: đọc `--screen` TRƯỚC, không bao giờ Enter theo vòng lặp.
 - `terminal_handle_stale` hoặc lệnh lỗi giữa chừng: thường là app Orca vừa thoát / khởi động lại (pane và handle vẫn sống nhờ daemon). `orca status --json`; `runtime.state: not_running` → `orca open --json`; rồi chạy nền lại riêng `terminal wait` với handle cũ (không `send` lại). Handle không còn trong `orca terminal list --json` → pane đã mất, mở pane mới (dòng dưới). `paneTitle` không giữ qua lần khởi động lại, đừng dựa vào nó.
 - App Orca thoát lặp lại trong lúc worker chạy, hoặc worker đứng ở "Running command…" mà không có tiến trình con (`pgrep -P <pid agent>` rỗng): lỗi đã gặp với agy trên Orca 1.4.257, chưa rõ nguyên nhân. Dừng giao việc mới, báo user; đề xuất chuyển vai đó sang provider khác hoặc chạy run bằng `pm-herdr` / `subagents`.
-- Agent chết, pane còn ở shell prompt: gửi lại lệnh khởi động vào chính pane đó — `orca terminal send --terminal <H> --text 'eval "$(<tool> env <acct>)" && command <cli> <cờ>' --enter --json` (provider + model + account đang ghi ở bảng Panes), `wait` tới idle. Pane đã mất → mở pane mới theo SKILL.md mục 0.4, cập nhật bảng Panes. Gửi lại `<TEAM>/worker.md` + brief hiện tại, ghi chú trên board (agent mới không nhớ ngữ cảnh cũ).
+- Agent chết, pane còn ở shell prompt: gửi lại lệnh khởi động vào chính pane đó — `orca terminal send --terminal <H> --text 'eval "$(<tool> env <acct>)" && command <cli> <cờ>' --enter --json` (provider + model + account đang ghi ở bảng Panes), `wait` tới idle. Pane đã mất → split pane mới trong tab của run theo SKILL.md mục 0.4 (không mở tab mới), cập nhật bảng Panes. Gửi lại `<TEAM>/worker.md` + brief hiện tại, ghi chú trên board (agent mới không nhớ ngữ cảnh cũ).
 - Lệnh khởi động báo lỗi cờ (vd codex `--ask-for-approval … cannot be used with …`): lệnh đã chạy qua alias của shell. Luôn gọi `command <cli>`.
 - Tester `NEED_INPUT` vì thiếu tài khoản test → hỏi user, ghi `<ROOT>/.howl/tester/.env` quyền `0600`, thêm vào `.gitignore`, giao lại; đăng nhập lỗi / OTP / 2FA / captcha → nhờ user đăng nhập tay trên trình duyệt của pane đó.
 - Worker báo không có skill brief ghi: skill chưa cài cho provider đó (providers.md mục 4) → giao "Đọc <đường dẫn file: của brief> và làm theo"; báo user lệnh `npx skills add … -a <agent>` (skill chỉ nạp lúc start, cài xong phải khởi động lại agent).
@@ -84,7 +84,7 @@ Plan đụng danh sách "PHẢI hỏi user" ở mục 5 → hỏi user.
 - **Duyệt task hard** (plan bằng model tier `hard`, code bằng model tier `medium` của cùng provider):
   1. Thoát agent (`orca terminal send --terminal <H> --text "/exit" --enter --json`, hoặc `--interrupt` lặp nếu cần); `orca terminal read --terminal <H> --screen --json` tới khi thấy shell prompt.
   2. `orca terminal send --terminal <H> --text 'command <cli> <cờ providers.md mục 2 với model tier medium>' --enter --json` rồi `orca terminal wait --terminal <H> --for tui-idle --timeout-ms 90000 --json` (cùng pane, account giữ nguyên trong env pane).
-  3. `orca terminal rename --terminal <H> --title "<name> - <provider> <model medium> - <acct>" --json`, cập nhật Model ở bảng Panes.
+  3. `orca terminal set-pane-title --terminal <H> --title "<name> - <provider> <model medium> - <acct>" --json`, cập nhật Model ở bảng Panes.
   4. Prompt "Đọc <TEAM>/worker.md, plan đã duyệt <file plan của brief>, thực hiện brief <TEAM>/briefs/<ID>.md, ghi report <TEAM>/reports/<ID>.md".
 - **Trả sửa**: prompt nhận xét một dòng (dài → append vào brief rồi trỏ tới). Tối đa `MAX_PLAN_ROUNDS` vòng, quá → hỏi user.
 - Ghi mỗi lần duyệt / trả sửa vào `## Approvals` của `board.md` (brief, vòng, kết quả). Quá `MAX_PLAN_ROUNDS` mà tự quyết thay user → thêm `Ruling:` vào ledger pm-orchestrate.

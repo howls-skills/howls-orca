@@ -49,7 +49,7 @@ Kiểm quota trước mỗi lần mở pane: `hag quota` (agy), `hcx quota` (cod
 6. Hết mọi provider → dừng giao việc mới, báo user giờ reset sớm nhất.
 7. Ghi provider + account + model vào bảng Panes; mỗi lần đổi (lý do, từ → sang) vào `## Decisions` của `board.md`.
 
-Hết quota giữa chừng (lệnh chờ về mà file output thiếu `STATUS:`, màn hình báo quota / rate limit / usage limit / resource exhausted): đọc màn hình xác nhận → thoát agent về shell → chọn lại theo bước 1–5 → gửi vào cùng pane `eval "$(<tool> env <acct mới>)" && command <cli> <cờ>` (orca-ops.md mục 3), đổi nhãn bằng `terminal rename` → giao "Đọc <TEAM>/worker.md, brief <file>[, plan đã duyệt <file>], tiếp tục từ trạng thái worktree hiện tại". Không reset worktree.
+Hết quota giữa chừng (lệnh chờ về mà file output thiếu `STATUS:`, màn hình báo quota / rate limit / usage limit / resource exhausted): đọc màn hình xác nhận → thoát agent về shell → chọn lại theo bước 1–5 → gửi vào cùng pane `eval "$(<tool> env <acct mới>)" && command <cli> <cờ>` (orca-ops.md mục 3), đổi nhãn bằng `terminal set-pane-title` → giao "Đọc <TEAM>/worker.md, brief <file>[, plan đã duyệt <file>], tiếp tục từ trạng thái worktree hiện tại". Không reset worktree.
 
 ## 4. Skill: cài một lần, mọi provider tự nạp
 
