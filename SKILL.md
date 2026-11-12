@@ -1,9 +1,9 @@
 ---
 name: pm-orca
-description: 'Vai PM, kênh thực thi bằng terminal Orca (stablyai/orca) cho pm-orchestrate — vai và workflow lấy từ pm-orchestrate (`## Roles`, `flow.md`); một run (một epic) = MỘT tab Orca, mỗi vai là một pane split trong tab đó (tab mới chỉ khi làm epic khác); PM split pane khi một bước cần vai (`ba`, `dev-k`, `tester-k`, `devops`), giao brief, duyệt plan worker, chờ bằng `orca terminal wait --for tui-idle` chạy nền không polling, giữ pane ấm để tái dùng cho việc sau của cùng vai, đóng khi vai hết việc trong run; nhãn pane `<role> - <provider> <model> - <account>`. Pane gốc chạy claude; worker chạy claude, codex hoặc agy; mọi vai dùng chung thứ tự provider agy > codex > claude trong `.howl/orca.yaml` (chỉ đổi provider khi mọi account của provider hiện tại hết quota), worktree PM tự tạo ở `.howl/.wt/`. Worker chạy bypass quyền, model theo tier (agy: dễ / vừa dùng Gemini, plan task khó dùng opus / sonnet rồi code bằng Gemini); hết quota xoay account (hag, hcx, hcc), hết mọi account thì đổi provider theo thứ tự agy > codex > claude. Kích hoạt khi nói "chạy team orca", "pm-orca", "howls-orca", "điều phối team qua orca", "orca pm", "giao dev qua orca". Yêu cầu app Orca đang chạy và CLI `orca`. Commands: none (invoke by name). Not for: SRS / design (ba-srs, ba-design), code (dev-implement), test (tester-run), deploy (devops-deploy), việc một agent làm được (pm-orchestrate), chạy team trong Herdr (pm-herdr), mailbox `orca orchestration` (skill orchestration của Orca).'
+description: 'Vai PM, kênh thực thi bằng terminal Orca (stablyai/orca) cho pm-orchestrate — vai và workflow lấy từ pm-orchestrate (`## Roles`, `flow.md`); một run (một epic) = MỘT tab Orca, mỗi vai là một pane split trong tab đó (tab mới chỉ khi làm epic khác); PM split pane khi một bước cần vai (`ba`, `dev-k`, `tester-k`, `devops`), giao brief, duyệt plan worker, chờ bằng `orca terminal wait --for tui-idle` chạy nền không polling, giữ pane ấm để tái dùng cho việc sau của cùng vai, đóng khi vai hết việc trong run; nhãn pane `<role> - <provider> <model> - <account>`. Pane gốc chạy claude; worker chạy claude, codex hoặc agy; mọi vai dùng chung thứ tự provider agy > codex > claude trong `.howl/orca.yaml` (chỉ đổi provider khi mọi account của provider hiện tại hết quota), worktree PM tự tạo ở `.howl/.wt/`. Worker chạy bypass quyền, model theo tier (agy: dễ / vừa dùng Gemini, plan task khó và vai BA dùng opus / sonnet rồi code bằng Gemini); hết quota xoay account (hag, hcx, hcc), hết mọi account thì đổi provider theo thứ tự agy > codex > claude. Kích hoạt khi nói "chạy team orca", "pm-orca", "howls-orca", "điều phối team qua orca", "orca pm", "giao dev qua orca". Yêu cầu app Orca đang chạy và CLI `orca`. Commands: none (invoke by name). Not for: SRS / design (ba-srs, ba-design), code (dev-implement), test (tester-run), deploy (devops-deploy), việc một agent làm được (pm-orchestrate), chạy team trong Herdr (pm-herdr), mailbox `orca orchestration` (skill orchestration của Orca).'
 argument-hint: <mô tả tính năng cần làm>
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # pm-orca
@@ -78,7 +78,7 @@ Mỗi instance vai = một pane, worker đọc `<TEAM>/worker.md` + brief:
 
 | Pane | Tier model | Làm việc ở (`--add-dir` với agy / claude) |
 |---|---|---|
-| `ba` | `medium` | `<ROOT>` (ghi `.howl/ba/`) |
+| `ba` | `hard` (model lập plan, cả SRS / design) | `<ROOT>` (ghi `.howl/ba/`) |
 | `dev-k` | theo tier task: `easy` / `medium` / `hard` plan → `medium` code; review ≥ tier người code | code / fix: `<ROOT>/.howl/.wt/<slug>-dev-k`, `feat/<slug>-dev-k`, `--add-dir <ROOT>/.howl`; review và bước 6: `<ROOT>` |
 | `tester-k` | `easy` | `<ROOT>/.howl` (blackbox, không đọc source) |
 | `devops` | `medium` | pipe / deploy: `<ROOT>/.howl/.wt/<slug>-devops`, `feat/<slug>-devops`, `--add-dir <ROOT>/.howl`; bước 6: `<ROOT>` |
@@ -115,7 +115,10 @@ Cross review = một pane `dev-k` khác người code chạy `dev-review`.
 
 ### 0.2 Branch, cấu hình provider, skill, worker.md (MỘT lệnh Bash; chưa mở pane worker)
 
+Chạy nguyên khối bằng bash như dưới (`bash -c "$(cat <<'SH' … SH)"`): shell của tool có thể là zsh, zsh không tách biến thành từ (`for s in $CORE`) nên báo thiếu skill sai.
+
 ```bash
+bash -c "$(cat <<'SH'
 set -euo pipefail
 SKILL_DIR="<SKILL_DIR>"; SLUG="<slug>"
 ROOT=$(git rev-parse --show-toplevel); REPO=$(basename "$ROOT"); BASE=$(git branch --show-current)
@@ -184,9 +187,11 @@ ORCA='$ORCA'
 RID='$RID'
 EOF
 cat "$TEAM/team.env"; grep -l '{{' "$TEAM/worker.md" || echo "worker.md OK"
+SH
+)"
 ```
 
-Khối dừng giữa chừng hoặc worker.md còn `{{` → dừng, báo user kèm output. Không chạy lại cả khối khi branch đã tạo. Provider của một vai thiếu skill core → báo user lệnh `npx skills add https://scm.howlpendragon.io.vn/howls-skills/<repo>.git -a <claude-code|codex|antigravity-cli> -y` (agy global: thêm `~/.gemini/config/skills.json`, providers.md mục 4); trong lúc chờ, brief của vai đó dùng dòng `file:` từ `skills.tsv`. Skill không có ở provider nào → brief ghi dòng `Dự phòng` theo mục Fallback của pm-orchestrate; ghi danh sách vào `## Decisions`.
+Khối dừng giữa chừng hoặc worker.md còn `{{` → dừng, báo user kèm output. Không chạy lại cả khối khi branch đã tạo. Provider của một vai thiếu skill core → báo user lệnh `npx skills add https://scm.howlpendragon.io.vn/howls-skills/<repo>.git -a <claude-code|codex|antigravity-cli> -y` (agy global: thêm `~/.gemini/config/skills.json`, providers.md mục 4); trong lúc chờ vẫn giữ provider theo `fallback` (thiếu skill KHÔNG phải lý do đổi provider, chỉ hết quota mới đổi), brief của vai đó dùng dòng `file:` từ `skills.tsv`. Skill không có ở provider nào → brief ghi dòng `Dự phòng` theo mục Fallback của pm-orchestrate; ghi danh sách vào `## Decisions`.
 
 ### 0.3 Viết `<TEAM>/config.md` và `<TEAM>/board.md` ([templates.md](references/templates.md) mục 2–3). Có ledger → `## Evidence` thêm `orca providers: <vai> <provider> <model> · …`, `next: orca: …`. Báo user một dòng: đã khởi tạo, provider + model theo vai, provider thiếu skill core (kèm lệnh `npx skills add … -a <agent>`).
 

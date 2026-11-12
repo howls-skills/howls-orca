@@ -2,6 +2,17 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.4.0] - 2026-11-12
+
+### Fixed
+
+- Khối Phase 0.2 chạy bằng `bash -c "$(cat <<'SH' … SH)"`: shell của tool là zsh thì `for s in $CORE` / `for d in $dirs` không tách từ, báo `skill agy: thiếu …` sai dù `~/.agents/skills` đủ skill, PM bỏ agy sang claude.
+- Thiếu skill core không còn là lý do đổi provider: giữ provider theo `fallback`, brief dùng dòng `file:` từ `skills.tsv`, báo user lệnh cài. Chỉ hết quota mới đổi provider.
+
+### Changed
+
+- Vai `ba` dùng tier `hard` (model lập plan) thay `medium`: agy `auto-opus` → `auto-sonnet` → `auto-flash`, codex `auto`, claude `opus`.
+
 ## [0.3.0] - 2026-11-12
 
 ### Changed

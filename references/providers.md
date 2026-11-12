@@ -12,14 +12,14 @@ accounts:                           # thứ tự ưu tiên account; auto = `hag 
   agy: auto
   codex: auto
   claude: auto
-models:                             # tier → model; hard = model lập plan task hard (danh sách = thứ tự thử), code task hard dùng medium
+models:                             # tier → model; hard = model lập plan task hard và vai ba (danh sách = thứ tự thử), code task hard dùng medium
   agy:    { easy: auto-flash, medium: auto-flash, hard: [auto-opus, auto-sonnet, auto-flash] }
   codex:  { easy: auto, medium: auto, hard: auto }
   claude: { easy: sonnet, medium: sonnet, hard: opus }
 ```
 
-- Tier theo vai: tester → `easy`; ba, devops, review → `medium`; dev theo tier task (`easy` / `medium` / `hard` plan → `medium` code).
-- agy: `auto-flash` = bản `gemini-*-flash-high` version lớn nhất (Gemini 3.8 hiện tại); `auto-opus` / `auto-sonnet` = bản opus / sonnet version lớn nhất trong `agy models` (khối 0.2 của SKILL.md). Opus / sonnet của agy chỉ dùng để lập plan task `hard`; tier `easy`, `medium` và code task `hard` luôn dùng `auto-flash`.
+- Tier theo vai: tester → `easy`; devops, review → `medium`; ba → `hard` (chỉ viết tài liệu nên cả SRS / design dùng model lập plan); dev theo tier task (`easy` / `medium` / `hard` plan → `medium` code).
+- agy: `auto-flash` = bản `gemini-*-flash-high` version lớn nhất (Gemini 3.8 hiện tại); `auto-opus` / `auto-sonnet` = bản opus / sonnet version lớn nhất trong `agy models` (khối 0.2 của SKILL.md). Opus / sonnet của agy chỉ dùng để lập plan task `hard` và cho vai `ba`; tier `easy`, `medium` và code task `hard` luôn dùng `auto-flash`.
 - File cũ còn khoá `roles:` (provider theo vai, đã bỏ): bỏ qua khoá đó, báo user một dòng.
 - `auto` (codex): không truyền `-m`, dùng model mặc định của codex.
 
@@ -43,7 +43,7 @@ Kiểm quota trước mỗi lần mở pane: `hag quota` (agy), `hcx quota` (cod
 
 1. Provider = phần tử đầu của `fallback` còn ít nhất một account có quota cho model cần. Mặc định agy > codex > claude, áp cho mọi vai và mọi task.
 2. Account = account đầu tiên trong `accounts.<provider>` còn quota (bảng mục 2) cho nhóm model cần.
-3. agy, lập plan task `hard` — đi theo danh sách `models.agy.hard`: `auto-opus`, rồi `auto-sonnet`, trên bất kỳ account agy nào còn quota nhóm "Claude and GPT models" (xét hết mọi account trước khi hạ model). Nhóm này hết ở mọi account agy → `auto-flash` (Gemini 3.8), vẫn là agy, chưa đổi provider. Ghi lần hạ model vào `## Decisions`.
+3. agy, lập plan task `hard` và mọi brief của vai `ba` — đi theo danh sách `models.agy.hard`: `auto-opus`, rồi `auto-sonnet`, trên bất kỳ account agy nào còn quota nhóm "Claude and GPT models" (xét hết mọi account trước khi hạ model). Nhóm này hết ở mọi account agy → `auto-flash` (Gemini 3.8), vẫn là agy, chưa đổi provider. Ghi lần hạ model vào `## Decisions`.
 4. agy, tier `easy` / `medium` và code task `hard`: `auto-flash`; không tiêu quota opus / sonnet.
 5. CHỈ đổi provider khi mọi account của provider hiện tại hết quota cho việc cần: agy hết → codex; codex hết → claude; dùng model cùng tier của provider mới.
 6. Hết mọi provider → dừng giao việc mới, báo user giờ reset sớm nhất.
