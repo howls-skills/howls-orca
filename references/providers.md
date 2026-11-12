@@ -1,30 +1,26 @@
 # Provider: agy · codex · claude
 
-Pane gốc (PM) chạy claude; pane worker chạy provider nào cũng được. Provider của worker theo vai đọc từ `<ROOT>/.howl/orca.yaml`; file này ghi cách khởi động, chọn account, đọc quota và nơi provider tự nạp skill.
+Pane gốc (PM) chạy claude; pane worker chạy provider nào cũng được. Mọi vai, mọi task dùng chung một thứ tự provider (agy > codex > claude) đọc từ `<ROOT>/.howl/orca.yaml`; file này ghi cách khởi động, chọn account, đọc quota và nơi provider tự nạp skill.
 
 ## 1. Cấu hình `<ROOT>/.howl/orca.yaml` (track git)
 
 Phase 0 tạo với mặc định dưới đây nếu chưa có, báo user một dòng; user sửa theo dự án.
 
 ```yaml
-fallback: [agy, codex, claude]      # thứ tự đổi provider khi mọi account của provider hiện tại hết quota
-roles:                              # provider theo vai
-  ba:     agy
-  dev:    agy
-  tester: agy
-  devops: agy
+fallback: [agy, codex, claude]      # mọi vai, mọi task: provider đầu tiên còn quota; chỉ sang provider kế khi MỌI account của provider hiện tại hết quota
 accounts:                           # thứ tự ưu tiên account; auto = `hag list` / `hcx list` / `hcc list`
   agy: auto
   codex: auto
   claude: auto
-models:                             # tier → model; hard = model lập plan task hard, code task hard dùng medium
-  agy:    { easy: auto-flash, medium: auto-pro, hard: auto-opus }
+models:                             # tier → model; hard = model lập plan task hard (danh sách = thứ tự thử), code task hard dùng medium
+  agy:    { easy: auto-flash, medium: auto-flash, hard: [auto-opus, auto-sonnet, auto-flash] }
   codex:  { easy: auto, medium: auto, hard: auto }
   claude: { easy: sonnet, medium: sonnet, hard: opus }
 ```
 
 - Tier theo vai: tester → `easy`; ba, devops, review → `medium`; dev theo tier task (`easy` / `medium` / `hard` plan → `medium` code).
-- `auto-flash` / `auto-pro` / `auto-opus` (agy): bản có số version lớn nhất trong `agy models` (khối 0.2 của SKILL.md).
+- agy: `auto-flash` = bản `gemini-*-flash-high` version lớn nhất (Gemini 3.8 hiện tại); `auto-opus` / `auto-sonnet` = bản opus / sonnet version lớn nhất trong `agy models` (khối 0.2 của SKILL.md). Opus / sonnet của agy chỉ dùng để lập plan task `hard`; tier `easy`, `medium` và code task `hard` luôn dùng `auto-flash`.
+- File cũ còn khoá `roles:` (provider theo vai, đã bỏ): bỏ qua khoá đó, báo user một dòng.
 - `auto` (codex): không truyền `-m`, dùng model mặc định của codex.
 
 ## 2. Bảng provider
@@ -39,16 +35,21 @@ models:                             # tier → model; hard = model lập plan ta
 | Skill global | `~/.gemini/config/skills.json` → `~/.agents/skills` (mục 4) | `~/.codex/skills` | `~/.claude/skills` |
 | Skill project | `<repo>/.agents/skills` | `<repo>/.agents/skills` | `<repo>/.claude/skills` (symlink) |
 
-Nhóm quota agy: flash / pro → "Gemini Models"; opus → "Claude and GPT models".
+Nhóm quota agy: flash → "Gemini Models"; opus, sonnet → "Claude and GPT models" (chung một nhóm). `hag quota` không in nhóm nào thì coi nhóm đó còn quota.
 
-## 3. Chọn provider + account cho một pane
+## 3. Chọn provider + account + model cho một pane
 
-1. Provider = `roles.<vai>`; account = account đầu tiên trong `accounts.<provider>` còn quota cho model cần.
-2. Hết mọi account → provider kế trong `fallback` (bỏ provider vừa thử), lặp bước 1 với model cùng tier của provider đó.
-3. Hết mọi provider → dừng giao việc mới, báo user giờ reset sớm nhất.
-4. Ghi provider + account + model vào bảng Panes; mỗi lần đổi (lý do, từ → sang) vào `## Decisions` của `board.md`.
+Kiểm quota trước mỗi lần mở pane: `hag quota` (agy), `hcx quota` (codex), `hcc quota` (claude). Đổi account bằng `eval "$(hag|hcx|hcc env <acct>)"`.
 
-Hết quota giữa chừng (lệnh chờ về mà file output thiếu `STATUS:`, màn hình báo quota / rate limit / usage limit / resource exhausted): đọc màn hình xác nhận → thoát agent về shell → chọn lại theo bước 1–2 → gửi vào cùng pane `eval "$(<tool> env <acct mới>)" && command <cli> <cờ>` (orca-ops.md mục 3), đổi nhãn bằng `terminal rename` → giao "Đọc <TEAM>/worker.md, brief <file>[, plan đã duyệt <file>], tiếp tục từ trạng thái worktree hiện tại". Không reset worktree.
+1. Provider = phần tử đầu của `fallback` còn ít nhất một account có quota cho model cần. Mặc định agy > codex > claude, áp cho mọi vai và mọi task.
+2. Account = account đầu tiên trong `accounts.<provider>` còn quota (bảng mục 2) cho nhóm model cần.
+3. agy, lập plan task `hard` — đi theo danh sách `models.agy.hard`: `auto-opus`, rồi `auto-sonnet`, trên bất kỳ account agy nào còn quota nhóm "Claude and GPT models" (xét hết mọi account trước khi hạ model). Nhóm này hết ở mọi account agy → `auto-flash` (Gemini 3.8), vẫn là agy, chưa đổi provider. Ghi lần hạ model vào `## Decisions`.
+4. agy, tier `easy` / `medium` và code task `hard`: `auto-flash`; không tiêu quota opus / sonnet.
+5. CHỈ đổi provider khi mọi account của provider hiện tại hết quota cho việc cần: agy hết → codex; codex hết → claude; dùng model cùng tier của provider mới.
+6. Hết mọi provider → dừng giao việc mới, báo user giờ reset sớm nhất.
+7. Ghi provider + account + model vào bảng Panes; mỗi lần đổi (lý do, từ → sang) vào `## Decisions` của `board.md`.
+
+Hết quota giữa chừng (lệnh chờ về mà file output thiếu `STATUS:`, màn hình báo quota / rate limit / usage limit / resource exhausted): đọc màn hình xác nhận → thoát agent về shell → chọn lại theo bước 1–5 → gửi vào cùng pane `eval "$(<tool> env <acct mới>)" && command <cli> <cờ>` (orca-ops.md mục 3), đổi nhãn bằng `terminal rename` → giao "Đọc <TEAM>/worker.md, brief <file>[, plan đã duyệt <file>], tiếp tục từ trạng thái worktree hiện tại". Không reset worktree.
 
 ## 4. Skill: cài một lần, mọi provider tự nạp
 

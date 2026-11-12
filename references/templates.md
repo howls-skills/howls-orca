@@ -48,7 +48,7 @@ ID theo vai:
 - DOC_LANG: <...>
 - Lệnh: lint `<…>` · typecheck `<…>` · build `<…>` · test `<…>` · coverage `<…>` (từ `.howl/config.yaml` `commands:` hoặc repo; không có → `pending`)
 - Môi trường test: `<envs.test.url | local: <lệnh chạy app>>`
-- Provider theo vai (`.howl/orca.yaml`): ba `<provider model>` · dev `<…>` · tester `<…>` · devops `<…>` · fallback `<agy > codex > claude>`
+- Provider (`.howl/orca.yaml`): thứ tự `<agy > codex > claude>` cho mọi vai · model theo tier của provider đang dùng: easy `<…>` · medium `<…>` · hard plan `<…>`
 - Account: agy `<acct, … | không có>` · codex `<…>` · claude `<…>`
 - Team: tester `off | happy | normal | carefully` · devops `on | off`
 - Task plan: <ROOT>/.howl/pm/plans/<slug>.md | không có (cửa c) · Ledger: <ROOT>/.howl/pm/runs/<slug>.md | board.md

@@ -13,9 +13,13 @@ Chọn kênh nào: đang ngồi trong Herdr → `pm-herdr`. Muốn giao diện O
 
 ## Cửa vào
 
-- **pm-orchestrate với `executor: pm-orca`** (chỉ khi user yêu cầu, không tự chọn; Orca đang chạy): mọi bước giao vai chạy bằng terminal Orca; hết bước 4 trả khối `### Return — orca <slug>`.
+- **User chọn `executor: pm-orca`** ở câu hỏi executor của pm-orchestrate (mỗi run đều hỏi; cần Orca đang chạy): mọi bước giao vai chạy bằng terminal Orca; hết bước 4 trả khối `### Return — orca <slug>`.
 - **"chạy team orca", "pm-orca", "howls-orca"** → nạp `pm-orchestrate` với `executor: pm-orca`.
 - **Gọi thẳng dev qua orca** ("giao dev qua orca …"): như cửa (c) của `pm-herdr`.
+
+## Provider
+
+Như `pm-herdr`: mọi vai, mọi task dùng chung thứ tự agy > codex > claude, chỉ sang provider kế khi mọi account của provider hiện tại hết quota (`hag` / `hcx` / `hcc`). agy: task dễ / vừa dùng Gemini 3.8, plan task khó dùng opus → sonnet, hết quota mới về Gemini 3.8. Cấu hình ở `.howl/orca.yaml`.
 
 ## Khác `pm-herdr`
 

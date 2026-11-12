@@ -2,6 +2,15 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.2.0] - 2026-11-12
+
+### Changed
+
+- **BREAKING:** bỏ provider theo vai (khoá `roles:` trong `.howl/orca.yaml`). Mọi vai, mọi task dùng chung thứ tự `fallback` agy > codex > claude; chỉ sang provider kế khi mọi account của provider hiện tại hết quota (`hag quota` / `hcx quota` / `hcc quota`). File cũ còn `roles:` thì khoá đó bị bỏ qua.
+- **BREAKING:** model agy mặc định: `easy` và `medium` dùng `auto-flash` (Gemini 3.8 flash-high); lập plan task `hard` thử `auto-opus` → `auto-sonnet` trên mọi account agy còn quota nhóm "Claude and GPT models", hết nhóm này mới hạ xuống `auto-flash`; code task `hard` dùng `auto-flash`. Bỏ `auto-pro` (agy không còn bản pro).
+- Khối Phase 0.2 in `agy auto: flash=… opus=… sonnet=…`.
+- Cửa vào (a): executor do user chọn ở câu hỏi bước 0.7 của `pm-orchestrate` (howls-pm ≥ 5.0.0), không còn tự chọn.
+
 ## [0.1.0] - 2026-11-12
 
 ### Added

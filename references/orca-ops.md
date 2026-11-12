@@ -135,4 +135,4 @@ Ghi mọi quyết định duyệt vào `## Approvals` của `board.md`.
 
 ## 7. Quota, account, đổi provider
 
-Theo [providers.md](providers.md) mục 3: chọn account còn quota của provider theo vai; hết mọi account → provider kế trong `fallback` (agy > codex > claude mặc định); hết mọi provider → dừng giao việc mới, báo user giờ reset sớm nhất. Ghi account / provider đang dùng vào bảng Panes; mọi lần đổi (lý do, từ → sang) vào `## Decisions` của `board.md`.
+Theo [providers.md](providers.md) mục 3: chọn provider đầu tiên trong `fallback` còn account có quota (agy > codex > claude, chung mọi vai), model theo tier; hết mọi account → provider kế trong `fallback` (agy > codex > claude mặc định); hết mọi provider → dừng giao việc mới, báo user giờ reset sớm nhất. Ghi account / provider đang dùng vào bảng Panes; mọi lần đổi (lý do, từ → sang) vào `## Decisions` của `board.md`.
