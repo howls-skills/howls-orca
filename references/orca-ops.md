@@ -1,138 +1,139 @@
-# Vận hành Orca
+# Operating Orca
 
-Cú pháp gốc của CLI: `orca --help` và `orca skills get orca-cli --full` (khớp version app đang cài). File này chỉ ghi cách PM dùng chúng. `orca` = giá trị `ORCA` trong `<TEAM>/team.env` (CLI có thể không nằm trên PATH); `<H>` = handle `term_…` của pane ở bảng Panes. Đã kiểm với Orca 1.4.257 trên macOS.
+CLI syntax: `orca --help` and `orca skills get orca-cli --full` (match the installed app). This file only says how the PM uses it. `orca` = the `ORCA` value in `<TEAM>/team.env` (the CLI may be off PATH); `<H>` = a pane's `term_…` handle from the Panes table; `pane.sh` = `<SKILL_DIR>/scripts/pane.sh`, called with `ORCA=<that value>` in front. Last verified with the Orca version named in `CHANGELOG.md`.
 
-## 1. Lệnh chuẩn
+## 1. Standard commands
 
 ```bash
-# Giao việc — MỘT lệnh Bash run_in_background: true
-orca terminal send --terminal <H> --text "Plan duyệt. Thực hiện brief <TEAM>/briefs/T-03.md, ghi report <TEAM>/reports/T-03.md" --enter --wait-submit 10 --json \
-  && orca terminal wait --terminal <H> --for tui-idle --timeout-ms <AGENT_TIMEOUT_MS> --json
+# Hand over work — ONE Bash command with run_in_background: true
+ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh send <H> "Plan approved. Execute brief <TEAM>/briefs/T-03.md, write report <TEAM>/reports/T-03.md" <AGENT_TIMEOUT_MS>
+#   RESULT=idle (exit 0) · blocked:<reason> (3) · timeout (4) · not-started (5) · error (1)
 
-# Chẩn đoán (chỉ khi lệnh nền đã thoát: timeout, idle thiếu STATUS, sự cố)
-orca terminal list --json                          # handle + worktreeId của pane còn sống
-orca worktree ps --json                            # agents[].state: working | idle | …, theo worktree
-orca terminal read --terminal <H> --screen --json  # khung hình hiện tại (hộp thoại, dòng trạng thái)
-orca terminal read --terminal <H> --limit 200 --json   # lịch sử output
+# Diagnosis (only after the background command exited: timeout, idle without STATUS, incident)
+orca terminal list --json                          # live panes: handle, tabId, leafId, connected, orphaned
+orca worktree ps --json                            # agents per worktree
+orca terminal read --terminal <H> --screen --json  # the current frame (dialog, status line)
+orca terminal read --terminal <H> --limit 200 --json   # output history
+ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh find <Key>   # HANDLE=… STATE=live|orphaned, or STATE=lost
 
-# Nhãn pane, đóng pane
-orca terminal set-pane-title --terminal <H> --title "dev-1 - <provider> <model> - <acct>" --json   # nhãn pane; mất khi app khởi động lại → đặt lại
-orca terminal close --terminal <H> --json          # đóng MỘT pane team bạn đã mở; KHÔNG dùng `--tab` (tab có thể chứa pane PM) hay `--worktree … --all`
+# Pane label, closing a pane
+orca terminal set-pane-title --terminal <H> --title "dev-1 - <provider> <model> - <acct>" --json   # lost on app restart → set again
+orca terminal close --terminal <H> --json          # ONE team pane you opened; NEVER `--tab` (the tab may hold the PM's pane) or `--worktree … --all`
 
-# Trả lời hộp thoại (chỉ sau khi đã đọc màn hình)
-orca terminal send --terminal <H> --enter --json           # Enter trần
-orca terminal send --terminal <H> --text $'\e[B' --json     # mũi tên xuống ($'\e[A' lên); rồi Enter bằng lệnh riêng
-orca terminal send --terminal <H> --text "1" --json        # phím số
+# Answering a dialog (only after reading the screen)
+orca terminal send --terminal <H> --enter --json           # bare Enter
+orca terminal send --terminal <H> --text $'\e[B' --json     # arrow down ($'\e[A' up); Enter as a separate command
+orca terminal send --terminal <H> --text "1" --json        # a number key
 orca terminal send --terminal <H> --interrupt --json       # ctrl+c
+
+# URL of an app started in a pane (pane `app - local`, DevOps off) for the tester brief's `App:` line
+orca ports --worktree path:<ROOT> --json           # .result.ports[]: `url` when the server printed one, else http://<connectHost>:<port>
 ```
 
-Kết quả `terminal wait`: `satisfied: true` = agent về idle; `satisfied: false` + `blockedReason` = agent đang hiện hộp thoại (trả về ngay, không chờ hết timeout); `error.code: "timeout"` = hết giờ, agent còn working.
+## 2. Wait on events, never poll
 
-## 2. Chờ theo sự kiện, không polling
+- Every hand-over is ONE background Bash command (`run_in_background: true`) per § 1. The harness tells you when it exits.
+- `pane.sh send` only starts waiting once Orca reports the turn started. `RESULT=not-started` = the input was accepted but nothing proves the agent took the turn: do NOT send again; read the screen (`--screen`) first.
+- In between: no `terminal read / show / wait`, no `sleep`. Do other work or wait for the background command.
+- A worker stops only for `PLAN_READY` | `NEED_INPUT` | `BLOCKED` | `DONE` — written to the output file, then idle.
+- Parallel = several background commands, one per pane. Record each in the `## Background` table of `board.md` (start, timeout).
 
-- Mỗi lần giao việc là MỘT lệnh Bash chạy nền (`run_in_background: true`) theo mẫu mục 1. Harness báo bạn khi lệnh thoát.
-- `send` phải trả `stages` có `turn_started`. Chỉ có `input_accepted` = chưa chứng minh agent nhận lượt: KHÔNG gửi lại; đọc màn hình (`--screen`) trước.
-- Giữa chừng KHÔNG gọi `terminal read/show/wait`, KHÔNG `sleep`. Làm việc khác hoặc chờ lệnh nền báo về.
-- Worker chỉ dừng khi: `PLAN_READY` | `NEED_INPUT` | `BLOCKED` | `DONE` — ghi vào file output rồi về idle.
-- Song song = nhiều lệnh nền, mỗi pane một lệnh. Ghi từng lệnh vào bảng `## Background` của `board.md` (bắt đầu, hạn timeout).
-- Bash background có trần thấp hơn `AGENT_TIMEOUT_MS` → dùng giá trị trần làm `--timeout-ms`.
+When the background command exits:
+- `RESULT=idle` → read the output file named in the brief (plan, report, review …).
+- `RESULT=blocked:<reason>` → § 3.
+- `RESULT=timeout` → `orca terminal read --terminal <H> --screen --json`.
+  - Still working → run in the background again `orca terminal wait --terminal <H> --for tui-idle --timeout-ms <AGENT_TIMEOUT_MS> --json` (no new `send`).
+  - 2 timeouts in a row on the same task → tell the user.
+- Idle but the output file has no `STATUS:` line → read the screen, then hand over "Status of <ID>? Write the file if you are done". Never restart the brief from scratch.
 
-Khi lệnh nền thoát, xem output:
-- `satisfied: true` → đọc file output trong brief (plan, report, review…).
-- `blockedReason` → mục 3.
-- `timeout` → `orca terminal read --terminal <H> --screen --json`.
-  - Vẫn đang working → chạy nền lại riêng `orca terminal wait --terminal <H> --for tui-idle --timeout-ms <AGENT_TIMEOUT_MS> --json` (không `send` lại).
-  - 2 lần timeout liên tiếp cho cùng task → báo user.
-- Idle mà file output chưa có dòng `STATUS:` → đọc màn hình, rồi giao nền "Tình trạng <ID>? Ghi file nếu đã xong". Không giao lại từ đầu.
+## 3. Incidents
 
-## 3. Xử lý sự cố
+- `RESULT=blocked:agent_prompt_blocked`: Orca saw a dialog or notice and did not submit the prompt. Read the screen (`--screen`, and `--limit 60` when the pane is too small to show it all). A permission / trust dialog → answer it (§ 5) with `--text` and `--enter` as two commands, then hand over again. The prompt text already sits in the agent's input box (seen with agy right after the trust dialog) → do NOT send it again: press bare Enter once, confirm on screen that the turn started, then run in the background `orca terminal wait --terminal <H> --for tui-idle --timeout-ms <AGENT_TIMEOUT_MS> --json`.
+- A `send` error or a lost reply midway: NEVER resend blindly — repeat the same command with `--retry-request <requestId>` from the receipt; no id → read the screen first.
+- `blocked:agent-trust-workspace`: the folder-trust dialog → apply § 5. agy and codex preselect "Yes" → bare Enter. claude preselects "No, exit" → send `$'\e[B'`, read the screen again to see the cursor on "Yes", then bare Enter. Then `orca terminal wait … --for tui-idle --timeout-ms 60000`.
+- `blocked:agent-sign-in-prompt` at start: usually passes in seconds (the agent signs in with the account from `eval`). `wait` once more; still there → read the screen; a real login is needed → ask the user.
+- `blocked:agent-update-prompt` (codex "Update available", default "Update now"): do NOT press Enter. Send the number of "Skip" (`--text "2"`), read the screen again. Updating a CLI is the user's job.
+- `blocked:agent-hooks-review-prompt` (codex "Hooks need review"): trusting a hook is the user's decision → ask, leave the state as is.
+- `blocked:agent-interactive-prompt`: another dialog (welcome screen, model picker …). Read the screen; only a "Press enter to continue" notice → bare Enter; anything outside the self-approval list of § 5 → ask the user.
+- Every dialog: read `--screen` FIRST, never press Enter in a loop.
+- `terminal_handle_stale` or a command failing midway: usually the Orca app quit or restarted (panes survive through the terminal daemon, but a handle may be replaced and a pane may come back `orphaned`, i.e. alive with no visible tab). `orca status --json`; `runtime.state: not_running` → `orca open --json`; then `pane.sh find <Key>` for each open pane: `STATE=live` → use the printed handle (update the Panes table when it changed) and run the wait again in the background (no new `send`); `STATE=orphaned` → `orca terminal close --terminal <HANDLE>`, then open a new pane (last bullet of this list); `STATE=lost` → the pane is gone, open a new one. Never send to both an old and a replacement handle.
+- The Orca app quits repeatedly while a worker runs, or a worker sits on "Running command…" with no child process (`pgrep -P <agent pid>` empty): seen with agy on Orca 1.4.257, cause unknown. Stop handing out new work, tell the user; suggest moving that role to another provider or running the run with `subagents` (or `pm-herdr`, deprecated).
+- The agent died, the pane is at a shell prompt: send the start command into that pane again — `orca terminal send --terminal <H> --text 'eval "$(<tool> env <acct>)" && command <cli> <flags>' --enter --json` (provider + model + account from the Panes table), wait for idle. The pane is gone → open a new split in the run's tab per SKILL.md § 0.4 (never a new tab), update the Panes table. Send `<TEAM>/worker.md` + the current brief again and note it on the board (the new agent remembers nothing).
+- The start command reports a flag error (e.g. codex `--ask-for-approval … cannot be used with …`): it ran through a shell alias. Always call `command <cli>`.
+- Tester `NEED_INPUT` for a missing test account → ask the user, write `<ROOT>/.howl/tester/.env` with mode `0600`, add it to `.gitignore`, hand over again; a failed login / OTP / 2FA / captcha → ask the user to log in by hand in the tester's Orca browser tab (driver `orca`) or in the Playwright Chrome window (driver `playwright`).
+- A worker says it lacks the skill named in the brief: the skill is not installed for that provider (providers.md § 4) → hand over "Read <the brief's file: path> and follow it"; give the user the install command (skills load at start, so the agent must be restarted after installing).
+- agy cannot read a file under `<ROOT>/.howl`: the main way is `--add-dir <ROOT>/.howl` at start. Still failing → copy the files needed (`worker.md`, `config.md`, brief, SRS, design, plan …) into `<worktree>/.howl/orca/<slug>/` (git-excluded like `<TEAM>`), use that path in the brief; you read the output there by absolute path.
+- Lint / test / grep run at `<ROOT>` also scan `.howl/.wt/` (e.g. duplicate tests) → run the command inside the worktree; a tool's ignore list needs changing → ask the user.
 
-- `send` lỗi `agent_prompt_blocked`: agent đang hiện hộp thoại quyền / trust; prompt CHƯA được gửi. Đọc màn hình, trả lời hộp thoại (mục 5) bằng `--text` và `--enter` ở hai lệnh riêng, rồi giao lại.
-- `send` lỗi hoặc mất phản hồi giữa chừng: KHÔNG gửi lại mù quáng — lặp đúng lệnh cũ kèm `--retry-request <requestId>` mà receipt đã báo; không có id → đọc màn hình trước.
-- `blockedReason: agent-trust-workspace`: hộp thoại trust thư mục → áp mục 5. agy và codex chọn sẵn "Yes" → Enter trần. claude chọn sẵn "No, exit" → gửi `$'\e[B'`, đọc lại màn hình thấy con trỏ ở "Yes", rồi Enter trần. Sau đó `terminal wait … --for tui-idle --timeout-ms 60000`.
-- `blockedReason: agent-sign-in-prompt` lúc khởi động: thường tự qua trong vài giây (agent đang đăng nhập bằng account của `eval`). `wait` lại một lần; vẫn vậy → đọc màn hình; cần đăng nhập thật → hỏi user.
-- `blockedReason: agent-update-prompt` (codex "Update available", mặc định là "Update now"): KHÔNG Enter. Gửi phím số của "Skip" (`--text "2"`), đọc lại màn hình. Cập nhật CLI là việc của user.
-- `blockedReason: agent-hooks-review-prompt` (codex "Hooks need review"): quyết định trust hook là của user → hỏi user, để nguyên trạng thái.
-- `blockedReason: agent-interactive-prompt`: hộp thoại khác (màn hình chào, chọn model…). Đọc màn hình; chỉ là thông báo "Press enter to continue" → Enter trần; ngoài danh sách tự duyệt mục 5 → hỏi user.
-- Mọi hộp thoại: đọc `--screen` TRƯỚC, không bao giờ Enter theo vòng lặp.
-- `terminal_handle_stale` hoặc lệnh lỗi giữa chừng: thường là app Orca vừa thoát / khởi động lại (pane và handle vẫn sống nhờ daemon). `orca status --json`; `runtime.state: not_running` → `orca open --json`; rồi chạy nền lại riêng `terminal wait` với handle cũ (không `send` lại). Handle không còn trong `orca terminal list --json` → pane đã mất, mở pane mới (dòng dưới). `paneTitle` không giữ qua lần khởi động lại, đừng dựa vào nó.
-- App Orca thoát lặp lại trong lúc worker chạy, hoặc worker đứng ở "Running command…" mà không có tiến trình con (`pgrep -P <pid agent>` rỗng): lỗi đã gặp với agy trên Orca 1.4.257, chưa rõ nguyên nhân. Dừng giao việc mới, báo user; đề xuất chuyển vai đó sang provider khác hoặc chạy run bằng `pm-herdr` / `subagents`.
-- Agent chết, pane còn ở shell prompt: gửi lại lệnh khởi động vào chính pane đó — `orca terminal send --terminal <H> --text 'eval "$(<tool> env <acct>)" && command <cli> <cờ>' --enter --json` (provider + model + account đang ghi ở bảng Panes), `wait` tới idle. Pane đã mất → split pane mới trong tab của run theo SKILL.md mục 0.4 (không mở tab mới), cập nhật bảng Panes. Gửi lại `<TEAM>/worker.md` + brief hiện tại, ghi chú trên board (agent mới không nhớ ngữ cảnh cũ).
-- Lệnh khởi động báo lỗi cờ (vd codex `--ask-for-approval … cannot be used with …`): lệnh đã chạy qua alias của shell. Luôn gọi `command <cli>`.
-- Tester `NEED_INPUT` vì thiếu tài khoản test → hỏi user, ghi `<ROOT>/.howl/tester/.env` quyền `0600`, thêm vào `.gitignore`, giao lại; đăng nhập lỗi / OTP / 2FA / captcha → nhờ user đăng nhập tay trên trình duyệt của pane đó.
-- Worker báo không có skill brief ghi: skill chưa cài cho provider đó (providers.md mục 4) → giao "Đọc <đường dẫn file: của brief> và làm theo"; báo user lệnh `npx skills add … -a <agent>` (skill chỉ nạp lúc start, cài xong phải khởi động lại agent).
-- agy không đọc được file trong `<ROOT>/.howl`: cách chính là `--add-dir <ROOT>/.howl` lúc start (kiểm lại flag). Vẫn lỗi → copy file cần thiết (`worker.md`, `config.md`, brief, SRS, design, plan…) vào `<worktree>/.howl/orca/<slug>/` (exclude khỏi git như `<TEAM>`), dùng đường dẫn đó trong brief; bạn đọc output ở đó bằng đường dẫn tuyệt đối.
-- Lint / test / grep chạy ở `<ROOT>` quét cả `.howl/.wt/` (vd test trùng) → chạy lệnh trong worktree; cần sửa ignore của tool → hỏi user.
+## 4. Plan gate (file-based)
 
-## 4. Plan gate (dựa trên file)
+Workers start with bypassed permissions. Never switch on a provider's plan mode (it differs between agy, codex and claude and costs tool calls): the gate is the plan file + `worker.md`. Only briefs that need a plan (SKILL.md § 6 principle 4: tier `hard`, a schema / public API / dependency change, `OPS-PIPE`) go through it: prompt "plan ONLY" → plan written to a file → you approve → prompt "Plan approved. Execute". `T-nn` / `FIX-NN` of tier `easy` / `medium` and every other brief (`BA-*`, `REVIEW-*`, `TC-*`, `RUN-*`, `RETEST-*`, `REPORT`, `DOCS`, `OPS-ENV`, `OPS-DEPLOY-*`, `OPS-RELEASE`) are executed at once; the diff check of § 4.5 is their gate.
 
-Worker start bypass quyền. Không bật plan mode của provider (cách bật khác nhau giữa agy, codex, claude và tốn tool call): gate nằm ở file plan + `worker.md`. Chỉ brief cần plan (SKILL.md § 6 nguyên tắc 4: tier `hard`, chạm schema / public API / dependency, `OPS-PIPE`) đi qua: prompt "CHỈ lập plan" → plan ra file → bạn duyệt → prompt "Plan duyệt. Thực hiện". `T-nn` / `FIX-NN` tier `easy` / `medium` và mọi brief còn lại (`BA-*`, `REVIEW-*`, `TC-*`, `RUN-*`, `RETEST-*`, `REPORT`, `DOCS`, `OPS-ENV`, `OPS-DEPLOY-*`, `OPS-RELEASE`) thực hiện ngay; kiểm diff mục 4.5 là gate.
+### 4.2 Planning
+Prompt "Read <TEAM>/worker.md, then ONLY write the plan for brief <TEAM>/briefs/<ID>.md (write the plan file, `STATUS: PLAN_READY`, stop)". The worker writes the plan to the brief's plan file (`T-nn`: `<ROOT>/.howl/dev/plans/<ID>.md`; others `<TEAM>/plans/<ID>.md`; template in `<TEAM>/worker.md`), last line `STATUS: PLAN_READY`, then stops. `worker.md` forbids editing any other file before approval; the diff check of § 4.5 catches a violation.
 
-### 4.2 Lập plan
-Prompt "Đọc <TEAM>/worker.md, rồi CHỈ lập plan cho brief <TEAM>/briefs/<ID>.md (ghi file plan, `STATUS: PLAN_READY`, dừng)". Worker ghi plan vào file plan của brief (`T-nn`: `<ROOT>/.howl/dev/plans/<ID>.md`; còn lại `<TEAM>/plans/<ID>.md`; mẫu trong `<TEAM>/worker.md`), dòng cuối `STATUS: PLAN_READY`, rồi dừng. `worker.md` cấm sửa file khác trước khi được duyệt; bước kiểm diff mục 4.5 bắt vi phạm.
+### 4.3 Approval criteria (all four)
+- Touches only files the brief allows.
+- Adds no dependency, changes no schema / public API beyond the design.
+- Covers the Definition of Done and the SRS / batch rows of the brief; new logic has tests written first and the C1 gate (`dev-implement`), a bug has a regression unit test (`dev-bugfix`).
+- Changes no decision of the approved SRS / design / task plan (a change → back to pm-orchestrate, SKILL.md § Contract).
 
-### 4.3 Tiêu chí duyệt (đủ cả bốn)
-- Chỉ đụng file brief cho phép.
-- Không thêm dependency, không đổi schema / public API ngoài design.
-- Phủ Definition of Done và các dòng SRS / batch của brief; logic mới có test viết trước và gate C1 (`dev-implement`), bug có unit test hồi quy (`dev-bugfix`).
-- Không đổi quyết định của SRS / design / task plan đã duyệt (đổi → trả về pm-orchestrate, SKILL.md § Hợp đồng pm-orchestrate).
+A plan touching the "MUST ask the user" list of § 5 → ask the user.
 
-Plan đụng danh sách "PHẢI hỏi user" ở mục 5 → hỏi user.
+### 4.4 Approve / send back
+- **Approve**: prompt "Plan approved. Execute brief <TEAM>/briefs/<ID>.md, write report <TEAM>/reports/<ID>.md".
+- **Approve a hard task** (planned on the tier `hard` model, coded on the tier `medium` model of the same provider):
+  1. Quit the agent (`orca terminal send --terminal <H> --text "/exit" --enter --json`, or repeat `--interrupt` when needed); `orca terminal read --terminal <H> --screen --json` until the shell prompt shows.
+  2. `orca terminal send --terminal <H> --text 'command <cli> <providers.md § 2 flags with the tier medium model>' --enter --json`, then `orca terminal wait --terminal <H> --for tui-idle --timeout-ms 90000 --json` (same pane, the account stays in the pane's environment).
+  3. `orca terminal set-pane-title --terminal <H> --title "<name> - <provider> <medium model> - <acct>" --json`, update Model in the Panes table.
+  4. Prompt "Read <TEAM>/worker.md and the approved plan <the brief's plan file>, execute brief <TEAM>/briefs/<ID>.md, write report <TEAM>/reports/<ID>.md".
+- **Send back**: a one-line comment as the prompt (long → append it to the brief and point there). At most `MAX_PLAN_ROUNDS` rounds, then ask the user.
+- Record every approval / send-back under `## Approvals` of `board.md` (brief, round, result). Deciding for the user past `MAX_PLAN_ROUNDS` → add a `Ruling:` to the pm-orchestrate ledger.
 
-### 4.4 Duyệt / trả sửa
-- **Duyệt**: prompt "Plan duyệt. Thực hiện brief <TEAM>/briefs/<ID>.md, ghi report <TEAM>/reports/<ID>.md".
-- **Duyệt task hard** (plan bằng model tier `hard`, code bằng model tier `medium` của cùng provider):
-  1. Thoát agent (`orca terminal send --terminal <H> --text "/exit" --enter --json`, hoặc `--interrupt` lặp nếu cần); `orca terminal read --terminal <H> --screen --json` tới khi thấy shell prompt.
-  2. `orca terminal send --terminal <H> --text 'command <cli> <cờ providers.md mục 2 với model tier medium>' --enter --json` rồi `orca terminal wait --terminal <H> --for tui-idle --timeout-ms 90000 --json` (cùng pane, account giữ nguyên trong env pane).
-  3. `orca terminal set-pane-title --terminal <H> --title "<name> - <provider> <model medium> - <acct>" --json`, cập nhật Model ở bảng Panes.
-  4. Prompt "Đọc <TEAM>/worker.md, plan đã duyệt <file plan của brief>, thực hiện brief <TEAM>/briefs/<ID>.md, ghi report <TEAM>/reports/<ID>.md".
-- **Trả sửa**: prompt nhận xét một dòng (dài → append vào brief rồi trỏ tới). Tối đa `MAX_PLAN_ROUNDS` vòng, quá → hỏi user.
-- Ghi mỗi lần duyệt / trả sửa vào `## Approvals` của `board.md` (brief, vòng, kết quả). Quá `MAX_PLAN_ROUNDS` mà tự quyết thay user → thêm `Ruling:` vào ledger pm-orchestrate.
+### 4.5 After DONE
+- `git -C <wt> status --short` and `git -C <wt> diff --stat feat/<slug>...HEAD` contain only files the brief allows; no lockfile / new dependency.
+- Out of scope → no merge, a fix brief naming the extra files. Signs that something from the "MUST ask the user" list was done → stop handing work to that worker, tell the user.
 
-### 4.5 Sau DONE
-- `git -C <wt> status --short` và `git -C <wt> diff --stat feat/<slug>...HEAD` chỉ chứa file brief cho phép; không lockfile / dependency mới.
-- Sai phạm vi → không merge, brief sửa trỏ rõ file thừa. Thấy dấu hiệu việc thuộc "PHẢI hỏi user" đã bị làm → dừng giao việc cho worker đó, báo user.
+No dialog stops a wrong command before it runs: the only limits are the brief ("May edit" / "Must not edit"), `worker.md` and this diff check.
 
-Không có hộp thoại nào chặn một lệnh sai trước khi nó chạy: giới hạn chỉ nằm ở brief ("Được phép sửa" / "Không được sửa"), `worker.md` và bước kiểm diff này.
+## 5. Approving on the user's behalf
 
-## 5. Chính sách duyệt quyền thay user
+The default is to ask the user before answering any dialog of another agent. The "MAY approve" list below is the user's explicit delegation to the PM role and overrides that default only within the scope listed.
 
-Mặc định phải hỏi user trước khi trả lời mọi hộp thoại của agent khác. Danh sách "ĐƯỢC tự duyệt" dưới đây là uỷ quyền tường minh của user cho vai PM, chỉ ghi đè mặc định đó trong đúng phạm vi liệt kê.
+You MAY approve:
+- Trusting the folders `<ROOT>`, `<ROOT>/.howl`, `<ROOT>/.howl/.wt/<slug>-dev-k`, `<ROOT>/.howl/.wt/<slug>-devops` (and `<ROOT>/.howl` through `--add-dir`).
+- Deploying to the **test** environment and calling the test app (browser / HTTP) when Gate 1 switched DevOps / Tester on, exactly at `envs.test` of `.howl/config.yaml`.
+- A worker plan that meets every criterion of § 4.3.
+- The rare permission dialog (agy in bypass mode usually asks nothing): reading / searching project files; creating / editing files inside the brief's scope and inside `<TEAM>`; running tests, lint, typecheck, build, formatter; `git status/diff/log/add/commit`; `git merge` between `feat/<slug>*` branches; installing dependencies from the existing lockfile without changing it (e.g. `npm ci`, `pnpm install --frozen-lockfile`).
 
-Bạn ĐƯỢC tự duyệt:
-- Trust thư mục `<ROOT>`, `<ROOT>/.howl`, `<ROOT>/.howl/.wt/<slug>-dev-k`, `<ROOT>/.howl/.wt/<slug>-devops` (và `<ROOT>/.howl` qua `--add-dir`).
-- Deploy lên môi trường **test** và gọi app test (Playwright / HTTP) khi Gate 1 bật DevOps / Tester, đúng `envs.test` của `.howl/config.yaml`.
-- Plan của worker đạt đủ tiêu chí mục 4.3.
-- Hộp thoại quyền hiếm gặp phát sinh (agy bypass thường không hỏi): đọc/tìm file trong dự án; tạo/sửa file trong phạm vi brief và trong `<TEAM>`; chạy test, lint, typecheck, build, formatter; `git status/diff/log/add/commit`; `git merge` giữa các nhánh `feat/<slug>*`; cài dependency đúng lockfile hiện có mà không sửa lockfile (vd `npm ci`, `pnpm install --frozen-lockfile`).
+You MUST ask the user before approving:
+- Adding, removing or upgrading a dependency; editing a lockfile.
+- Network calls other than installing dependencies and the test environment (curl, prod deploy, real API calls).
+- Mass deletion (`rm -rf` …), editing files outside the project and the team's worktrees.
+- Touching secrets, `.env`, credentials; a database or migration on a real environment.
+- `git push`, `reset --hard`, `rebase`, force, deleting a branch (except `branch -d` of side branches during cleanup, § 6); editing CI or infrastructure.
+- Anything you are not sure about. When in doubt: leave the blocked state as is and ask the user.
 
-Bạn PHẢI hỏi user trước khi duyệt:
-- Thêm, xoá, nâng cấp dependency; sửa lockfile.
-- Lệnh gọi mạng ngoài việc cài dependency và môi trường test (curl, deploy prod, gọi API thật).
-- Xoá hàng loạt (`rm -rf` ...), sửa file ngoài dự án và các worktree của team.
-- Đụng secrets, `.env`, credentials; DB hoặc migration trên môi trường thật.
-- `git push`, `reset --hard`, `rebase`, force, xoá nhánh (trừ `branch -d` nhánh phụ khi dọn mục 6); sửa CI hoặc hạ tầng.
-- Bất cứ điều gì bạn không chắc. Khi nghi ngờ: để nguyên trạng thái blocked và hỏi user.
+Bypassed workers ask no permission: the "MUST ask the user" list is kept by `worker.md` (the worker stops with `STATUS: NEED_INPUT`), the brief and the diff check of § 4.5.
 
-Worker bypass không hỏi quyền: danh sách "PHẢI hỏi user" được giữ bằng `worker.md` (worker dừng với `STATUS: NEED_INPUT`), brief và bước kiểm diff mục 4.5.
+Record every approval under `## Approvals` of `board.md`.
 
-Ghi mọi quyết định duyệt vào `## Approvals` của `board.md`.
+## 6. Closing panes and cleaning up
 
-## 6. Đóng pane và dọn dẹp
+- **Brief done** (`DONE` checked): do NOT close; the pane stays `idle` for the role's next work (SKILL.md § 5 Lifecycle).
+- **A role has no work left in the run** (`ba` after Gate 1; a pane whose model the remaining task plan no longer needs): steps 1–2 for that pane only. The worktree stays for a later pane in the same slot.
+- **End of run** (automatic, after the last side-branch merge of step 4 is green; a failed merge → no cleanup): the whole section. Use the real values from `<TEAM>/team.env` and `board.md`:
 
-- **Brief xong** (`DONE` đã kiểm): KHÔNG đóng; pane ở lại `idle` chờ việc kế của cùng vai (SKILL.md § 5 Vòng đời).
-- **Vai hết việc trong run** (`ba` sau Gate 1; pane mà task plan còn lại không có việc cho model của nó): bước 1–2 cho riêng pane đó. Worktree giữ lại cho pane cùng slot sau.
-- **Cuối run** (tự động, sau khi merge nhánh phụ cuối bước 4 xanh; merge lỗi → không dọn): cả mục. Dùng giá trị thật từ `<TEAM>/team.env` và `board.md`:
-
-1. `git -C <wt> status --short` cho từng `<ROOT>/.howl/.wt/<slug>-dev-k` và `<ROOT>/.howl/.wt/<slug>-devops`. Còn thay đổi chưa commit → báo user, bỏ qua worktree đó.
-2. Pane còn ghi `open` trong bảng Panes → đóng đúng các pane đó, không đụng pane khác (đóng pane là kết thúc agent bên trong), đánh `closed` ở bảng Panes:
+1. `git -C <wt> status --short` for each `<ROOT>/.howl/.wt/<slug>-dev-k` and `<ROOT>/.howl/.wt/<slug>-devops`. Uncommitted changes → tell the user, skip that worktree.
+2. Panes still marked `open` in the Panes table → close exactly those, touch no other pane (closing a pane ends the agent inside), mark them `closed`:
    ```bash
    orca terminal close --terminal <H> --json
    ```
-3. `git worktree remove <wt>` cho từng worktree. Lệnh từ chối → báo user nguyên văn lỗi, KHÔNG thêm `--force`.
-4. `git -C <ROOT> branch -d <nhánh>` cho từng `feat/<slug>-dev-k` / `feat/<slug>-devops` có worktree đã gỡ. Chỉ `-d`, không `-D`; nhánh chưa merge → giữ, báo user.
-5. Repo vẫn đăng ký trong Orca (không gỡ); giữ `feat/<slug>` và thư mục `<TEAM>` (`.howl/orca/<slug>/`). Merge vào `<BASE>`, push vẫn là việc của user.
-6. Ghi vào `## Decisions` của `board.md`: `worktree: removed n / kept n (lý do)`, nhánh phụ đã xoá / giữ; dùng đúng dòng này cho mục **orca** của khối Return.
+3. `git worktree remove <wt>` for each worktree. The command refuses → give the user the error verbatim, NEVER add `--force`.
+4. `git -C <ROOT> branch -d <branch>` for each `feat/<slug>-dev-k` / `feat/<slug>-devops` whose worktree is gone. Only `-d`, never `-D`; an unmerged branch → keep it, tell the user.
+5. The repo stays registered in Orca; keep `feat/<slug>` and the `<TEAM>` directory (`.howl/orca/<slug>/`). Merging into `<BASE>` and pushing remain the user's.
+6. Write to `## Decisions` of `board.md`: `worktree: removed n / kept n (reason)`, side branches deleted / kept; use the same line for the **orca** item of the Return block.
 
-## 7. Quota, account, đổi provider
+## 7. Quota, accounts, switching provider
 
-Theo [providers.md](providers.md) mục 3: chọn provider đầu tiên trong `fallback` còn account có quota (agy > codex > claude, chung mọi vai), model theo tier; hết mọi account → provider kế trong `fallback` (agy > codex > claude mặc định); hết mọi provider → dừng giao việc mới, báo user giờ reset sớm nhất. Ghi account / provider đang dùng vào bảng Panes; mọi lần đổi (lý do, từ → sang) vào `## Decisions` của `board.md`.
+Per [providers.md](providers.md) § 3: pick the first provider in `fallback` that still has an account with quota (agy > codex > claude, shared by every role), model by tier; every account exhausted → the next provider in `fallback`; every provider exhausted → stop handing out new work, tell the user the earliest reset time. Record the account / provider in use in the Panes table; every switch (reason, from → to) under `## Decisions` of `board.md`.

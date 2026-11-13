@@ -1,23 +1,26 @@
 # howls-orca
 
-Plugin `howls-orca` (repo + thư mục giữ tên này) chứa một skill tên `pm-orca` (`SKILL.md` ở gốc, `name: pm-orca`); marketplace `howls-skills` ở repo riêng: https://scm.howlpendragon.io.vn/howls-skills/howls-skills.git.
+Plugin `howls-orca` (repo + directory keep this name) contains one skill named `pm-orca` (`SKILL.md` at the root, `name: pm-orca`); the `howls-skills` marketplace lives in its own repo: https://github.com/howls-skills/howls-skills-marketplace (backup on scm.howlpendragon.io.vn). Skills are installed with that repo's `install.sh`.
 
-## Nguồn version
+## Version source
 
 - `SKILL.md` frontmatter → `metadata.version`.
-- Sau khi release: sync `version` của entry `howls-orca` trong `.claude-plugin/marketplace.json` của repo marketplace.
+- After a release: sync the `version` of the `howls-orca` entry in `.claude-plugin/marketplace.json` of the marketplace repo.
 
-## Quy tắc bump version + changelog (bắt buộc)
+## Version bump + changelog rules (mandatory)
 
-- Mọi commit sửa nội dung ⇒ cùng commit đó nâng version + thêm mục `CHANGELOG.md`. Không bump khi chỉ sửa `CLAUDE.md`, `.gitignore`.
-- Semver: patch = fix, docs, refactor không đổi hành vi; minor = thêm skill/reference/flag/tính năng, đổi hành vi tương thích ngược; major = đổi schema JSON, tên config/env, tên skill, flag CLI, hành vi mặc định.
-- Nhiều thay đổi một commit ⇒ lấy mức cao nhất, bump một lần.
-- Mục changelog: `## [x.y.z] - YYYY-MM-DD` (ngày hôm nay, ISO), nhóm `### Added / Changed / Fixed / Removed`, mỗi dòng nói việc gì thay đổi cho người dùng.
-- Sau khi commit: `git tag v<version>`.
-- Commit message theo Conventional Commits, tiếng Việt.
+- Every commit that changes content ⇒ the same commit bumps the version and adds a `CHANGELOG.md` entry. No bump when only `CLAUDE.md` or `.gitignore` changes.
+- Semver: patch = fix, docs, refactor with no behaviour change; minor = new skill/reference/flag/feature, backward-compatible behaviour change; major = changing a JSON schema, a config/env name, the skill name, a CLI flag, or default behaviour.
+- Several changes in one commit ⇒ take the highest level, bump once.
+- Changelog entry: `## [x.y.z] - YYYY-MM-DD` (today, ISO), groups `### Added / Changed / Fixed / Removed`, each line says what changed for the user.
+- Before committing: `bash scripts/pane.sh --self-check`. After an Orca upgrade or a change to `scripts/pane.sh`: rerun the round-trip in the README section "Chạy thử sau khi nâng Orca", refresh `tests/fixtures/*.json` from the real output and record the Orca version in the changelog.
+- After committing: `git tag v<version>`.
+- Commit messages follow Conventional Commits, in Vietnamese.
 
-## Quy ước
+## Conventions
 
-- Tên skill theo hiến pháp của `pm-evolve` (howls-pm): `<vai>-<chức năng>`; skill này là `pm-orca`, plugin/repo vẫn là `howls-orca`. Giữ "howls-orca" trong câu kích hoạt.
-- Skill các vai được tham chiếu theo tên mới: `ba-srs`, `ba-design`, `dev-codemap`, `dev-implement`, `dev-bugfix`, `dev-review`, `dev-docs`, `tester-testcase`, `tester-run`, `tester-evidence`, `tester-report`, `devops-pipeline`, `devops-deploy`, `devops-release`, `devops-monitor`, `pm-orchestrate`.
-- Không ghi cứng tên model: chọn từ `agy models` theo số version.
+- Skill content (SKILL.md, references, assets, script comments) and CLAUDE.md in English; README + CHANGELOG follow DOC_LANG (Vietnamese, full diacritics). Documents a worker produces in a project follow that project's `DOC_LANG`.
+- Skill names follow the `pm-evolve` constitution (howls-pm): `<role>-<function>`; this skill is `pm-orca`, the plugin/repo stays `howls-orca`. Keep "howls-orca" in the trigger phrases, and keep the Vietnamese trigger phrases in the description.
+- Role skills are referenced by name: `ba-srs`, `ba-design`, `ba-ui`, `dev-codemap`, `dev-implement`, `dev-bugfix`, `dev-review`, `dev-docs`, `tester-testcase`, `tester-run`, `tester-evidence`, `tester-report`, `devops-pipeline`, `devops-deploy`, `devops-release`, `devops-monitor`, `pm-orchestrate`.
+- Never hard-code model names: pick from `agy models` by version number.
+- Orca JSON shapes are parsed only in `scripts/pane.sh`; SKILL.md and references call the script instead of repeating `jq` paths.

@@ -1,0 +1,1 @@
+{"ok":true,"result":{"terminals":[{"handle":"term_b","tabId":"tab_1","leafId":"leaf_2","connected":true,"orphaned":false,"agentIdentity":"antigravity"},{"handle":"term_old","tabId":"pty:1","leafId":"pty:1","connected":true,"orphaned":true,"agentIdentity":null}]}}

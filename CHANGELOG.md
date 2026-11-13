@@ -2,6 +2,42 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.5.0] - 2026-11-13
+
+### Added
+
+- `scripts/pane.sh`: một chỗ duy nhất đọc JSON của CLI Orca. `open` mở pane (tự thử lại khi split timeout, chờ agent sẵn sàng, đặt nhãn, in `PANE=… KEY=<tabId>:<leafId>`), `send` giao việc và chỉ chờ `tui-idle` khi Orca báo lượt đã bắt đầu, `find` tìm lại pane sau khi app khởi động lại, `anchor` chọn pane lớn nhất của tab để split. Có `--self-check` chạy trên mẫu JSON ở `tests/fixtures/`.
+- Tester dùng trình duyệt nhúng của Orca với profile riêng: brief có dòng `Browser:`; `worker.md` cho phép vai tester gọi lệnh trình duyệt `orca` khi brief ghi `Browser: orca`.
+- Lấy URL app chạy local (pane `app - local`) bằng `orca ports`.
+- Khối Phase 0.2 in `orca.yaml WARNING` cho khoá `roles:` cũ và alias model không còn hỗ trợ (vd `auto-pro` → dùng `auto-flash`).
+- README: mục "Chạy thử sau khi nâng Orca".
+
+### Changed
+
+- Nội dung skill (`SKILL.md`, `references/`, `assets/worker.md`) và `CLAUDE.md` chuyển sang tiếng Anh; tài liệu worker sinh ra vẫn theo `DOC_LANG` của dự án.
+- `pm-orca` là kênh pane chính, bỏ nhãn thử nghiệm; mô tả nhận thêm cụm kích hoạt chung "làm PM", "điều phối team", "gọi thẳng dev", "dev làm X", "giao dev" (chuyển từ `pm-herdr`, nay deprecated) và rút còn dưới 1024 ký tự.
+- Mở pane và giao việc đi qua `pane.sh` thay cho khối bash mẫu; pane mới split từ pane lớn nhất của tab thay vì pane mở gần nhất.
+- Resume: đối chiếu pane theo `Key` (`<tabId>:<leafId>`), chỉ nhận pane còn kết nối và không mồ côi; pane mồ côi của run được đóng trước khi mở pane mới.
+- Bảng Panes của `board.md` có thêm cột `Key`; `## Batches` của board chỉ dùng khi không có ledger pm-orchestrate; nhãn pane thống nhất `<role> - <provider> <model> - <account>`.
+- Hợp đồng pm-orchestrate: executor theo câu trả lời bước 0.7 cho mọi cỡ run (trước ghi "run M/L").
+- Ghi rõ lý do không dùng `orca orchestration`, `orca agent launch`, `orca worktree create --agent`, `orca account select`; cài skill bằng `install.sh` của repo marketplace (nguồn chuẩn GitHub).
+- `worker.md` cấm worker dùng skill `orca-cli`, `orchestration`, `orca-computer-use` và các lệnh `orca terminal | orchestration | worktree | agent | account | repo`.
+- "handoff" trong run là `## Handoff` của ledger, không phải full handoff của skill `orca-cli`.
+
+### Fixed
+
+- CORE của Phase 0.2 thiếu `ba-ui`.
+- Chuỗi `send && wait` có thể chờ sai khi agent chưa nhận lượt, dẫn tới gửi prompt lần hai.
+- `agent_prompt_blocked` khi prompt đã nằm sẵn trong ô nhập của agent: hướng dẫn bấm Enter, không gửi lại.
+- README còn ghi trạng thái 0.1.0; `providers.md` ghi sai phạm vi của `orca account`; mục trỏ tới phần "chờ theo pane gốc" không còn tồn tại.
+
+### Đã kiểm
+
+- Orca 1.4.258, macOS, PM chạy claude trong Orca. Một vòng trọn trong repo nháp: Phase 0 → `pane.sh open` (in-orca, split, `--no-wait`) → brief `T-01` cho `dev-1` (agy `gemini-3.8-flash-high`, account phụ qua `hag env`, HOME giả) → `STATUS: DONE` (test viết trước, RED → GREEN, commit) → PM kiểm diff, merge, unit test xanh → `tester-1` (agy, account chính) dùng trình duyệt Orca với profile `isolated`, ra ảnh bằng chứng khoanh đỏ → đóng pane, gỡ worktree.
+- `tui-idle` nhận đúng agy (Orca ghi `agentIdentity: antigravity`) kể cả khi chạy dưới `hag env`; app Orca không tự thoát; không gặp lại lỗi agy đứng ở "Running command…" của bản 0.1.0.
+- `tests/fixtures/` của `send`, `wait` (idle / blocked / timeout), `terminal list` và cây layout lấy từ output thật; `split.json`, `create.json`, `split-timeout.json` là mẫu dựng theo đường dẫn mà `pane.sh open` đã đọc đúng khi chạy thật.
+- Chưa kiểm: `--mode new-tab` (PM ngoài Orca), nhánh `--retry-split`, `pane.sh find` sau khi app khởi động lại thật, worker codex và claude, vòng fix / retest và run nhiều wave. Một lượt giao việc cho agy có thể quá 10 phút: giữ `AGENT_TIMEOUT_MS` 20 phút.
+
 ## [0.4.1] - 2026-11-12
 
 ### Fixed

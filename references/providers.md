@@ -1,79 +1,76 @@
-# Provider: agy · codex · claude
+# Providers: agy · codex · claude
 
-Pane gốc (PM) chạy claude; pane worker chạy provider nào cũng được. Mọi vai, mọi task dùng chung một thứ tự provider (agy > codex > claude) đọc từ `<ROOT>/.howl/orca.yaml`; file này ghi cách khởi động, chọn account, đọc quota và nơi provider tự nạp skill.
+The root pane (PM) runs claude; worker panes run any provider. Every role and task shares one provider order (agy > codex > claude) read from `<ROOT>/.howl/orca.yaml`; this file covers starting an agent, choosing an account, reading quota, and where each provider loads skills from.
 
-## 1. Cấu hình `<ROOT>/.howl/orca.yaml` (track git)
+## 1. Config `<ROOT>/.howl/orca.yaml` (git-tracked)
 
-Phase 0 tạo với mặc định dưới đây nếu chưa có, báo user một dòng; user sửa theo dự án.
+Phase 0 creates it with the defaults below when missing and tells the user in one line; the user edits it per project.
 
 ```yaml
-fallback: [agy, codex, claude]      # mọi vai, mọi task: provider đầu tiên còn quota; chỉ sang provider kế khi MỌI account của provider hiện tại hết quota
-accounts:                           # thứ tự ưu tiên account; auto = `hag list` / `hcx list` / `hcc list`
+fallback: [agy, codex, claude]      # every role, every task: the first provider with quota; move on only when EVERY account of the current one is exhausted
+accounts:                           # account priority; auto = `hag list` / `hcx list` / `hcc list`
   agy: auto
   codex: auto
   claude: auto
-models:                             # tier → model; hard = model lập plan task hard và vai ba (danh sách = thứ tự thử), code task hard dùng medium
+models:                             # tier → model; hard = the model that plans hard tasks and runs the ba role (a list = the order to try); hard tasks are coded on medium
   agy:    { easy: auto-flash, medium: auto-flash, hard: [auto-opus, auto-sonnet, auto-flash] }
   codex:  { easy: auto, medium: auto, hard: auto }
   claude: { easy: sonnet, medium: sonnet, hard: opus }
 ```
 
-- Tier theo vai: tester → `easy`; devops, review → `medium`; ba → `hard` (chỉ viết tài liệu nên cả SRS / design dùng model lập plan); dev theo tier task (`easy` / `medium` / `hard` plan → `medium` code).
-- agy: `auto-flash` = bản `gemini-*-flash-high` version lớn nhất (Gemini 3.8 hiện tại); `auto-opus` / `auto-sonnet` = bản opus / sonnet version lớn nhất trong `agy models` (khối 0.2 của SKILL.md). Opus / sonnet của agy chỉ dùng để lập plan task `hard` và cho vai `ba`; tier `easy`, `medium` và code task `hard` luôn dùng `auto-flash`.
-- File cũ còn khoá `roles:` (provider theo vai, đã bỏ): bỏ qua khoá đó, báo user một dòng.
-- `auto` (codex): không truyền `-m`, dùng model mặc định của codex.
+- Tier by role: tester → `easy`; devops, review → `medium`; ba → `hard` (it only writes documents, so SRS and design both use the planning model); dev by task tier (`easy` / `medium` / `hard` plan → `medium` code).
+- agy: `auto-flash` = the highest-version `gemini-*-flash-high`; `auto-opus` / `auto-sonnet` = the highest-version opus / sonnet in `agy models` (block 0.2 of SKILL.md). agy's opus / sonnet are used only to plan `hard` tasks and for the `ba` role; tiers `easy`, `medium` and the coding of `hard` tasks always use `auto-flash`.
+- An old file with a `roles:` key (provider per role, removed) or an unknown alias such as `auto-pro`: block 0.2 prints an `orca.yaml WARNING`; ignore `roles:`, use `auto-flash` for the unknown alias, tell the user in one line.
+- `auto` (codex): pass no `-m`, codex uses its default model.
 
-## 2. Bảng provider
+## 2. Provider table
 
 | | agy | codex | claude |
 |---|---|---|---|
-| Lệnh trong `--command` (sau `eval` account) | `command agy` | `command codex` | `command claude` |
-| Cờ | `--model <m> --dangerously-skip-permissions --add-dir <dir>` | `[-m <m>] --dangerously-bypass-approvals-and-sandbox` | `--model <m> --dangerously-skip-permissions --add-dir <dir>` |
-| Chọn account (đầu `--command`) | `eval "$(hag env <acct>)"` | `eval "$(hcx env <acct>)"` | `eval "$(hcc env <acct>)"` |
-| Quota | `hag quota` — % **còn lại** (5h, weekly), theo nhóm model | `hcx quota` — % **đã dùng** (5h, 7d) | `hcc quota` — % **đã dùng** (5h, 7d) |
-| Còn quota khi | > 0% còn lại cả 5h và weekly của nhóm cần | < 100% đã dùng cả 5h và 7d | < 100% đã dùng cả 5h và 7d |
-| Skill global | `~/.gemini/config/skills.json` → `~/.agents/skills` (mục 4) | `~/.agents/skills` (codex đọc trực tiếp) hoặc `~/.codex/skills` | `~/.claude/skills` |
-| Skill project | `<repo>/.agents/skills` | `<repo>/.agents/skills` | `<repo>/.claude/skills` (symlink) |
+| Command in `--cmd` (after the account `eval`) | `command agy` | `command codex` | `command claude` |
+| Flags | `--model <m> --dangerously-skip-permissions --add-dir <dir>` | `[-m <m>] --dangerously-bypass-approvals-and-sandbox` | `--model <m> --dangerously-skip-permissions --add-dir <dir>` |
+| Account (start of `--cmd`) | `eval "$(hag env <acct>)"` | `eval "$(hcx env <acct>)"` | `eval "$(hcc env <acct>)"` |
+| Quota | `hag quota` — % **left** (5h, weekly), per model group | `hcx quota` — % **used** (5h, 7d) | `hcc quota` — % **used** (5h, 7d) |
+| Has quota when | > 0% left in both 5h and weekly for the group needed | < 100% used in both 5h and 7d | < 100% used in both 5h and 7d |
+| Global skills | `~/.gemini/config/skills.json` → `~/.agents/skills` (§ 4) | `~/.agents/skills` (read directly) | `~/.claude/skills` (or the howls plugins) |
+| Project skills | `<repo>/.agents/skills` | `<repo>/.agents/skills` | `<repo>/.claude/skills` |
 
-Nhóm quota agy: flash → "Gemini Models"; opus, sonnet → "Claude and GPT models" (chung một nhóm). `hag quota` không in nhóm nào thì coi nhóm đó còn quota.
+agy quota groups: flash → "Gemini Models"; opus, sonnet → "Claude and GPT models" (one shared group). A group `hag quota` does not print counts as having quota.
 
-## 3. Chọn provider + account + model cho một pane
+`pane.sh` waits with Orca's `tui-idle`; Orca documents it for Claude Code, Gemini, Codex and others. The result of the last full round-trip check per provider (agy under `hag env` included) is recorded in `CHANGELOG.md`.
 
-Kiểm quota trước mỗi lần mở pane: `hag quota` (agy), `hcx quota` (codex), `hcc quota` (claude). Đổi account bằng `eval "$(hag|hcx|hcc env <acct>)"`.
+## 3. Choosing provider + account + model for a pane
 
-1. Provider = phần tử đầu của `fallback` còn ít nhất một account có quota cho model cần. Mặc định agy > codex > claude, áp cho mọi vai và mọi task.
-2. Account = account đầu tiên trong `accounts.<provider>` còn quota (bảng mục 2) cho nhóm model cần.
-3. agy, lập plan task `hard` và mọi brief của vai `ba` — đi theo danh sách `models.agy.hard`: `auto-opus`, rồi `auto-sonnet`, trên bất kỳ account agy nào còn quota nhóm "Claude and GPT models" (xét hết mọi account trước khi hạ model). Nhóm này hết ở mọi account agy → `auto-flash` (Gemini 3.8), vẫn là agy, chưa đổi provider. Ghi lần hạ model vào `## Decisions`.
-4. agy, tier `easy` / `medium` và code task `hard`: `auto-flash`; không tiêu quota opus / sonnet.
-5. CHỈ đổi provider khi mọi account của provider hiện tại hết quota cho việc cần: agy hết → codex; codex hết → claude; dùng model cùng tier của provider mới.
-6. Hết mọi provider → dừng giao việc mới, báo user giờ reset sớm nhất.
-7. Ghi provider + account + model vào bảng Panes; mỗi lần đổi (lý do, từ → sang) vào `## Decisions` của `board.md`.
+Check quota before opening each pane: `hag quota` (agy), `hcx quota` (codex), `hcc quota` (claude). Switch account with `eval "$(hag|hcx|hcc env <acct>)"`.
 
-Hết quota giữa chừng (lệnh chờ về mà file output thiếu `STATUS:`, màn hình báo quota / rate limit / usage limit / resource exhausted): đọc màn hình xác nhận → thoát agent về shell → chọn lại theo bước 1–5 → gửi vào cùng pane `eval "$(<tool> env <acct mới>)" && command <cli> <cờ>` (orca-ops.md mục 3), đổi nhãn bằng `terminal set-pane-title` → giao "Đọc <TEAM>/worker.md, brief <file>[, plan đã duyệt <file>], tiếp tục từ trạng thái worktree hiện tại". Không reset worktree.
+1. Provider = the first element of `fallback` with at least one account that has quota for the model needed. Default agy > codex > claude, for every role and task.
+2. Account = the first account in `accounts.<provider>` with quota (table § 2) for the model group needed.
+3. agy, planning a `hard` task and every brief of the `ba` role — walk the list `models.agy.hard`: `auto-opus`, then `auto-sonnet`, on any agy account with quota in the group "Claude and GPT models" (try every account before lowering the model). The group is exhausted on every agy account → `auto-flash`, still agy, no provider switch. Record the downgrade under `## Decisions`.
+4. agy, tiers `easy` / `medium` and coding a `hard` task: `auto-flash`; never spend opus / sonnet quota.
+5. Switch provider ONLY when every account of the current provider is out of quota for the work: agy exhausted → codex; codex exhausted → claude; use the same tier's model of the new provider.
+6. Every provider exhausted → stop handing out new work, tell the user the earliest reset time.
+7. Record provider + account + model in the Panes table; every switch (reason, from → to) under `## Decisions` of `board.md`.
 
-## 4. Skill: cài một lần, mọi provider tự nạp
+Quota runs out midway (the wait returns and the output file has no `STATUS:`, the screen says quota / rate limit / usage limit / resource exhausted): read the screen to confirm → quit the agent to the shell → choose again per steps 1–5 → send into the same pane `eval "$(<tool> env <new acct>)" && command <cli> <flags>` (orca-ops.md § 3), relabel with `terminal set-pane-title` → hand over "Read <TEAM>/worker.md, brief <file>[, approved plan <file>], continue from the current worktree state". Never reset the worktree.
 
-Cài bộ howls-team bằng `npx skills` cho cả ba provider:
+## 4. Skills: install once, every provider loads them
 
-```bash
-# global (bản gốc ~/.agents/skills, agy + codex đọc ở đây; claude dùng plugin hoặc symlink ~/.claude/skills)
-npx skills add https://scm.howlpendragon.io.vn/howls-skills/<repo>.git -g -a claude-code -a codex -a antigravity-cli -y
-# hoặc project (bản gốc <repo>/.agents/skills; symlink <repo>/.claude/skills)
-npx skills add https://scm.howlpendragon.io.vn/howls-skills/<repo>.git -a claude-code -a codex -a antigravity-cli -y
-```
-
-agy không đọc `~/.gemini/antigravity-cli/skills` (thư mục `npx skills -g` ghi cho agy). Skill global cho agy: tạo một lần
+Install the howls-team set with `install.sh` from the howls-skills marketplace repo (`github.com/howls-skills/howls-skills-marketplace`): one real copy in the main provider's skills folder, symlinks for the other providers, user or project scope.
 
 ```bash
-printf '{"entries":[{"path":"%s/.agents/skills"}]}\n' "$HOME" > ~/.gemini/config/skills.json
+bash install.sh --main agy --workers codex,claude --scope user      # ~/.agents/skills (agy + codex) + links in ~/.claude/skills
+bash install.sh --main agy --workers codex,claude --scope project   # <repo>/.agents/skills + links in <repo>/.claude/skills
+bash install.sh --status                                            # what is installed, duplicates, drift
 ```
 
-`~/.gemini/config` dùng chung cho mọi account `hag`; `~/.claude/skills` dùng chung qua `hcc`; `~/.codex/skills` dùng chung qua `hcx`.
+- agy reads the folders listed in `~/.gemini/config/skills.json` (`install.sh` adds `~/.agents/skills`); `~/.gemini/config` is shared by every `hag` account, `~/.claude/skills` through `hcc`, `~/.agents/skills` by codex through `hcx`.
+- Claude may instead use the howls plugins from the marketplace; never both, or every skill is listed twice.
+- Project skills made by `pm-evolve` (`<core>-x-*`, `<role>-x-*`): real copy in `<repo>/.agents/skills/<name>/` + symlink `<repo>/.claude/skills/<name>` → every provider loads them. Worktree `<ROOT>/.howl/.wt/<slug>-dev-k` checks out both folders.
+- Every pane sees the whole howls-team set (no per-role filter): the brief names the role's skill, `worker.md` forbids the others.
+- Skills load when an agent starts: after installing, restart the agent in the pane.
 
-Skill dự án do `pm-evolve` sinh (`<core>-x-*`, `<vai>-x-*`): bản gốc `<repo>/.agents/skills/<tên>/` + symlink `<repo>/.claude/skills/<tên>` → cả ba provider tự nạp. Worktree `<ROOT>/.howl/.wt/<slug>-dev-k` checkout cùng hai thư mục này.
+## 5. The pane's shell and accounts
 
-Mọi pane thấy toàn bộ skill howls-team (không lọc theo vai): brief ghi đúng tên skill của vai, `worker.md` cấm dùng skill vai khác.
+`--cmd` runs in the user's interactive shell (zsh), so the user's aliases and functions apply: `claude`, `codex`, `agy` may be wrapped (extra flags, a forced account). Always call `command <cli>` to run the real binary with the flags of § 2 and the account just set by `eval`.
 
-## 5. Shell của pane
-
-`--command` chạy trong shell tương tác của user (zsh), nên alias và function của user có hiệu lực: `claude`, `codex`, `agy` có thể đã bị bọc (thêm cờ, ép account). Luôn gọi `command <cli>` để chạy đúng binary với đúng cờ ở mục 2 và đúng account vừa `eval`. Không dùng `orca account select`: nó đổi account mặc định của cả app, không theo từng pane, và chỉ có claude / codex.
+Accounts are chosen per pane with `hag` / `hcx` / `hcc` only. Never use `orca account select`: it selects per host (it changes the user's own default for every later launch), not per pane, and does not rotate on exhausted quota.
