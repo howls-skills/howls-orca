@@ -2,6 +2,27 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.6.0] - 2026-11-18
+
+Cô đọng theo luật "mỗi luật một chủ" của `pm-orchestrate` 6.0.0. Chưa chạy lại vòng thử trên Orca thật; `pane.sh --self-check` qua (11 filter), khối Phase 0.2 và recipe 0.4 giữ nguyên từng chữ.
+
+### Changed
+
+- Brief dùng bộ khoá chung của `pm-orchestrate` `references/delegation.md`: `Definition of Done` đổi thành `Verify`, `SRS / design` đổi thành `Sources`; `templates.md` chỉ thêm các khoá riêng của pane (Worktree / branch, Prepare, Process, Fallback, Entry points, App, Browser, Output).
+- Định nghĩa tier, bốn lý do dừng, kiểm bug batch và luật "reopened hai lần" trỏ về `pm-orchestrate`; ở đây chỉ giữ phần riêng của pane (tier → `models.<provider>`, các thao tác phải hỏi người dùng).
+- `worker.md`: plan có dòng `Verify`; dev chỉ viết test ở điểm đặt test đã chốt, thiếu thì báo `design gap:`; câu hỏi mở kèm `Recommended:`; worker commit trên nhánh của mình, không bao giờ push.
+- Khối Return ghi `review: block N · nit N`.
+- Mô tả skill rút từ 984 xuống ≤ 450 ký tự.
+
+### Removed
+
+- Phần giải thích vì sao không dùng tính năng gốc của Orca (đã có trong README); lệnh cấm vẫn còn, một dòng.
+- Ghi chú lịch sử ("last verified", phiên bản Orca từng gặp lỗi, gợi ý chuyển sang `pm-herdr`).
+
+### Fixed
+
+- Plan của task `T-nn` nằm ở `.howl/dev/plans/<slug>-t<n>.md` như `dev-implement` quy định (trước ghi `T-nn.md`, trùng tên giữa các run).
+
 ## [0.5.0] - 2026-11-13
 
 ### Added

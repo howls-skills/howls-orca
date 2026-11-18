@@ -4,25 +4,29 @@ Replace every `<...>` with a real value, absolute paths. `<TEAM>` = `<ROOT>/.how
 
 ## 1. Brief — `<TEAM>/briefs/<ID>.md` (≤ 30 lines)
 
+The common keys and their meaning are owned by `pm-orchestrate` `references/delegation.md` `## Brief`; this block adds
+the pane keys (Worktree / branch, Prepare, Process, Fallback, Entry points, App, Browser, Output). The worker cannot
+see your context: fill every key.
+
 ```markdown
 # Brief <ID> → <pane>
-- Role: <ba | dev | tester | devops> · Worktree / branch: <path> / <branch | none>
-- Role boundary: <the role's "Does not" cell from the Roles table of pm-orchestrate>
+- Role: <ba | dev | tester | devops> · Skill: <skill> (+ override `<skill>-x-*` when present) · file: <SKILL.md path from <TEAM>/skills.tsv>
+- Role boundary: <...> · Worktree / branch: <path> / <branch | none>
 - Prepare: <git merge feat/<slug> | nothing>
 - Process: <plan only → write <plan file>, STATUS: PLAN_READY → wait for the PM's "Plan approved" → execute | execute at once>
-- Goal: <one sentence — the user's intent>
-- Work: <the task copied verbatim from the task plan | the user's request verbatim (entry c) | the assigned bug batch rows | the feature to test>
-- SRS / design: <ROOT>/.howl/ba/srs/<slug>.md §<n> · <ROOT>/.howl/ba/design/<slug>.md §<n> | none
-- Skill: <skill name> (already loaded by the provider; + override `<skill>-x-*` when present) · file: <SKILL.md path from <TEAM>/skills.tsv>
+- Goal: <...>
+- Work: <the task row verbatim | the user's request verbatim (entry c) | the assigned bug batch rows | the feature to test>
+- Sources: <ROOT>/.howl/ba/srs/<slug>.md §<n> · <ROOT>/.howl/ba/design/<slug>.md §<n> + its Test seams | none
 - Fallback: <only when the skill is missing: the Fallback section of pm-orchestrate for this role>
 - Entry points: <file:symbol the PM surveyed> (never for a tester)
-- App: <test environment URL | local run command> (tester, devops)
-- Browser: <orca (profile <id>) | playwright> (tester with web cases)
-- Batch: <bug-NN assigned to the tester | bug-NN + fix-NN for a dev | fix-NN for a retest> + the format copied from handoff.md
-- May edit: <files / directories>
-- Must not edit: <...>
-- Definition of Done: <criteria + commands that must pass + mandatory report lines>
+- App: <test environment URL | local run command> (tester, devops) · Browser: <orca (profile <id>) | playwright> (tester, web cases)
+- May edit: <...> · Must not edit: <...>
+- Repo constraints: <...> · Principles: <...>
+- Verify: <the task's Verify command + lint / typecheck / test / coverage commands + mandatory report lines>
+- Batch: <bug-NN for the tester | bug-NN + fix-NN for a dev | fix-NN for a retest> + the format copied from handoff.md
+- Return: files · commands + exit codes · output paths · open questions (each with a recommended answer)
 - Output: <TEAM>/<reports|reviews>/<ID>.md — the last line is the STATUS
+- Stop only for: destructive op · security-sensitive change · side effect outside your worktree (committing on your branch is expected; never push) · every path is a guess
 ```
 
 IDs by role:
@@ -30,7 +34,7 @@ IDs by role:
 | ID | Pane | Skill | Process | Notes |
 |---|---|---|---|---|
 | `BA-SRS`, `BA-DESIGN` | ba | `ba-srs`, `ba-design` | at once | `.howl/ba/srs/<slug>.md`, `.howl/ba/design/<slug>.md`, `status: draft` |
-| `T-nn` | dev-k | `dev-implement` | `hard` / schema / API → plan only, plan at `<ROOT>/.howl/dev/plans/T-nn.md`; `easy` / `medium` → at once | mode `deferred` (default) \| `strict`; DoD: `TEST-FIRST:` / `COVERAGE:` (`RED:` / `GREEN:` in `strict`), `C1: <n>% \| statement-only` |
+| `T-nn` | dev-k | `dev-implement` | `hard` / schema / API → plan only, plan at `<ROOT>/.howl/dev/plans/<slug>-t<n>.md` (the `dev-implement` task id of `T-nn`); `easy` / `medium` → at once | mode `deferred` (default) \| `strict`; Verify: `TEST-FIRST:` / `COVERAGE:` (`RED:` / `GREEN:` in `strict`), `C1: <n>% \| statement-only` |
 | `REVIEW-T-nn` | dev-k ≠ the coder | `dev-review review` | at once | cwd `<ROOT>`, read-only; review `git -C <ROOT> diff <merge-base>..<merge commit>` + `<TEAM>/reports/T-nn.md`; no lint / test run; writes only `<TEAM>/reviews/REVIEW-T-nn.md` |
 | `FIX-NN` | dev-k | `dev-bugfix batch bug-NN` | original task tier `hard` → plan only; otherwise at once | writes `<ROOT>/.howl/dev/fixes/fix-NN.md`, `answers: bug-NN`; the brief carries the batch history |
 | `TC-<module>` | tester-k | `tester-testcase` | at once | level `happy \| normal \| carefully` from `## Team`; SRS + design only; entry (c) without SRS → from the user's request, noted `source: request` |

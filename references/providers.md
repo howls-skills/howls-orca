@@ -18,9 +18,7 @@ models:                             # tier → model; hard = the model that plan
   claude: { easy: sonnet, medium: sonnet, hard: opus }
 ```
 
-- Tier by role: tester → `easy`; devops, review → `medium`; ba → `hard` (it only writes documents, so SRS and design both use the planning model); dev by task tier (`easy` / `medium` / `hard` plan → `medium` code).
-- agy: `auto-flash` = the highest-version `gemini-*-flash-high`; `auto-opus` / `auto-sonnet` = the highest-version opus / sonnet in `agy models` (block 0.2 of SKILL.md). agy's opus / sonnet are used only to plan `hard` tasks and for the `ba` role; tiers `easy`, `medium` and the coding of `hard` tasks always use `auto-flash`.
-- An old file with a `roles:` key (provider per role, removed) or an unknown alias such as `auto-pro`: block 0.2 prints an `orca.yaml WARNING`; ignore `roles:`, use `auto-flash` for the unknown alias, tell the user in one line.
+- agy: `auto-flash` = the highest-version `gemini-*-flash-high`; `auto-opus` / `auto-sonnet` = the highest-version opus / sonnet in `agy models` (block 0.2 of SKILL.md).
 - `auto` (codex): pass no `-m`, codex uses its default model.
 
 ## 2. Provider table
@@ -37,11 +35,9 @@ models:                             # tier → model; hard = the model that plan
 
 agy quota groups: flash → "Gemini Models"; opus, sonnet → "Claude and GPT models" (one shared group). A group `hag quota` does not print counts as having quota.
 
-`pane.sh` waits with Orca's `tui-idle`; Orca documents it for Claude Code, Gemini, Codex and others. The result of the last full round-trip check per provider (agy under `hag env` included) is recorded in `CHANGELOG.md`.
-
 ## 3. Choosing provider + account + model for a pane
 
-Check quota before opening each pane: `hag quota` (agy), `hcx quota` (codex), `hcc quota` (claude). Switch account with `eval "$(hag|hcx|hcc env <acct>)"`.
+Check quota (table § 2) before opening each pane. Switch account with `eval "$(hag|hcx|hcc env <acct>)"`.
 
 1. Provider = the first element of `fallback` with at least one account that has quota for the model needed. Default agy > codex > claude, for every role and task.
 2. Account = the first account in `accounts.<provider>` with quota (table § 2) for the model group needed.

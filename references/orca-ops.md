@@ -1,6 +1,6 @@
 # Operating Orca
 
-CLI syntax: `orca --help` and `orca skills get orca-cli --full` (match the installed app). This file only says how the PM uses it. `orca` = the `ORCA` value in `<TEAM>/team.env` (the CLI may be off PATH); `<H>` = a pane's `term_…` handle from the Panes table; `pane.sh` = `<SKILL_DIR>/scripts/pane.sh`, called with `ORCA=<that value>` in front. Last verified with the Orca version named in `CHANGELOG.md`.
+CLI syntax: `orca --help` and `orca skills get orca-cli --full` (match the installed app). This file only says how the PM uses it. `orca` = the `ORCA` value in `<TEAM>/team.env` (the CLI may be off PATH); `<H>` = a pane's `term_…` handle from the Panes table; `pane.sh` = `<SKILL_DIR>/scripts/pane.sh`, called with `ORCA=<that value>` in front.
 
 ## 1. Standard commands
 
@@ -32,10 +32,7 @@ orca ports --worktree path:<ROOT> --json           # .result.ports[]: `url` when
 
 ## 2. Wait on events, never poll
 
-- Every hand-over is ONE background Bash command (`run_in_background: true`) per § 1. The harness tells you when it exits.
 - `pane.sh send` only starts waiting once Orca reports the turn started. `RESULT=not-started` = the input was accepted but nothing proves the agent took the turn: do NOT send again; read the screen (`--screen`) first.
-- In between: no `terminal read / show / wait`, no `sleep`. Do other work or wait for the background command.
-- A worker stops only for `PLAN_READY` | `NEED_INPUT` | `BLOCKED` | `DONE` — written to the output file, then idle.
 - Parallel = several background commands, one per pane. Record each in the `## Background` table of `board.md` (start, timeout).
 
 When the background command exits:
@@ -57,7 +54,7 @@ When the background command exits:
 - `blocked:agent-interactive-prompt`: another dialog (welcome screen, model picker …). Read the screen; only a "Press enter to continue" notice → bare Enter; anything outside the self-approval list of § 5 → ask the user.
 - Every dialog: read `--screen` FIRST, never press Enter in a loop.
 - `terminal_handle_stale` or a command failing midway: usually the Orca app quit or restarted (panes survive through the terminal daemon, but a handle may be replaced and a pane may come back `orphaned`, i.e. alive with no visible tab). `orca status --json`; `runtime.state: not_running` → `orca open --json`; then `pane.sh find <Key>` for each open pane: `STATE=live` → use the printed handle (update the Panes table when it changed) and run the wait again in the background (no new `send`); `STATE=orphaned` → `orca terminal close --terminal <HANDLE>`, then open a new pane (last bullet of this list); `STATE=lost` → the pane is gone, open a new one. Never send to both an old and a replacement handle.
-- The Orca app quits repeatedly while a worker runs, or a worker sits on "Running command…" with no child process (`pgrep -P <agent pid>` empty): seen with agy on Orca 1.4.257, cause unknown. Stop handing out new work, tell the user; suggest moving that role to another provider or running the run with `subagents` (or `pm-herdr`, deprecated).
+- The Orca app quits repeatedly while a worker runs, or a worker sits on "Running command…" with no child process (`pgrep -P <agent pid>` empty). Stop handing out new work, tell the user; suggest moving that role to another provider or running the run with `subagents`.
 - The agent died, the pane is at a shell prompt: send the start command into that pane again — `orca terminal send --terminal <H> --text 'eval "$(<tool> env <acct>)" && command <cli> <flags>' --enter --json` (provider + model + account from the Panes table), wait for idle. The pane is gone → open a new split in the run's tab per SKILL.md § 0.4 (never a new tab), update the Panes table. Send `<TEAM>/worker.md` + the current brief again and note it on the board (the new agent remembers nothing).
 - The start command reports a flag error (e.g. codex `--ask-for-approval … cannot be used with …`): it ran through a shell alias. Always call `command <cli>`.
 - Tester `NEED_INPUT` for a missing test account → ask the user, write `<ROOT>/.howl/tester/.env` with mode `0600`, add it to `.gitignore`, hand over again; a failed login / OTP / 2FA / captcha → ask the user to log in by hand in the tester's Orca browser tab (driver `orca`) or in the Playwright Chrome window (driver `playwright`).
@@ -67,16 +64,16 @@ When the background command exits:
 
 ## 4. Plan gate (file-based)
 
-Workers start with bypassed permissions. Never switch on a provider's plan mode (it differs between agy, codex and claude and costs tool calls): the gate is the plan file + `worker.md`. Only briefs that need a plan (SKILL.md § 6 principle 4: tier `hard`, a schema / public API / dependency change, `OPS-PIPE`) go through it: prompt "plan ONLY" → plan written to a file → you approve → prompt "Plan approved. Execute". `T-nn` / `FIX-NN` of tier `easy` / `medium` and every other brief (`BA-*`, `REVIEW-*`, `TC-*`, `RUN-*`, `RETEST-*`, `REPORT`, `DOCS`, `OPS-ENV`, `OPS-DEPLOY-*`, `OPS-RELEASE`) are executed at once; the diff check of § 4.5 is their gate.
+Workers start with bypassed permissions. Never switch on a provider's plan mode (it differs between agy, codex and claude and costs tool calls): the gate is the plan file + `worker.md`. Which briefs plan first: SKILL.md § 6 principle 4 (prompt "plan ONLY" → plan file → you approve → "Plan approved. Execute"); every other brief runs at once and the diff check of § 4.5 is its gate.
 
 ### 4.2 Planning
-Prompt "Read <TEAM>/worker.md, then ONLY write the plan for brief <TEAM>/briefs/<ID>.md (write the plan file, `STATUS: PLAN_READY`, stop)". The worker writes the plan to the brief's plan file (`T-nn`: `<ROOT>/.howl/dev/plans/<ID>.md`; others `<TEAM>/plans/<ID>.md`; template in `<TEAM>/worker.md`), last line `STATUS: PLAN_READY`, then stops. `worker.md` forbids editing any other file before approval; the diff check of § 4.5 catches a violation.
+Prompt per SKILL.md § 0.4. The worker writes the plan to the brief's plan file (`T-nn`: `<ROOT>/.howl/dev/plans/<slug>-t<n>.md`; others `<TEAM>/plans/<ID>.md`; template in `<TEAM>/worker.md`), last line `STATUS: PLAN_READY`, then stops. `worker.md` forbids editing any other file before approval; the diff check of § 4.5 catches a violation.
 
 ### 4.3 Approval criteria (all four)
 - Touches only files the brief allows.
 - Adds no dependency, changes no schema / public API beyond the design.
-- Covers the Definition of Done and the SRS / batch rows of the brief; new logic has tests written first and the C1 gate (`dev-implement`), a bug has a regression unit test (`dev-bugfix`).
-- Changes no decision of the approved SRS / design / task plan (a change → back to pm-orchestrate, SKILL.md § Contract).
+- Covers the brief's `Verify` and its Sources / Batch rows; new logic has tests written first and the C1 gate (`dev-implement`), a bug has a regression unit test (`dev-bugfix`).
+- Changes no decision of the approved SRS, design or task plan (a change → back to pm-orchestrate, SKILL.md § Contract).
 
 A plan touching the "MUST ask the user" list of § 5 → ask the user.
 
@@ -106,22 +103,11 @@ You MAY approve:
 - A worker plan that meets every criterion of § 4.3.
 - The rare permission dialog (agy in bypass mode usually asks nothing): reading / searching project files; creating / editing files inside the brief's scope and inside `<TEAM>`; running tests, lint, typecheck, build, formatter; `git status/diff/log/add/commit`; `git merge` between `feat/<slug>*` branches; installing dependencies from the existing lockfile without changing it (e.g. `npm ci`, `pnpm install --frozen-lockfile`).
 
-You MUST ask the user before approving:
-- Adding, removing or upgrading a dependency; editing a lockfile.
-- Network calls other than installing dependencies and the test environment (curl, prod deploy, real API calls).
-- Mass deletion (`rm -rf` …), editing files outside the project and the team's worktrees.
-- Touching secrets, `.env`, credentials; a database or migration on a real environment.
-- `git push`, `reset --hard`, `rebase`, force, deleting a branch (except `branch -d` of side branches during cleanup, § 6); editing CI or infrastructure.
-- Anything you are not sure about. When in doubt: leave the blocked state as is and ask the user.
-
-Bypassed workers ask no permission: the "MUST ask the user" list is kept by `worker.md` (the worker stops with `STATUS: NEED_INPUT`), the brief and the diff check of § 4.5.
-
-Record every approval under `## Approvals` of `board.md`.
+You MUST ask the user before approving anything under the four stop reasons of `pm-orchestrate` `references/delegation.md`, plus the pane-specific ones: a dependency or lockfile change, network beyond lockfile installs and the test environment, `git push` / `reset --hard` / `rebase` / force, `rm -rf` or mass deletion, editing files outside the project and the team's worktrees, deleting a branch other than `branch -d` of side branches during cleanup (§ 6), editing CI or infrastructure, anything you are not sure about (leave the blocked state as is and ask). Bypassed workers ask no permission: `worker.md` (`STATUS: NEED_INPUT`), the brief and the diff check of § 4.5 keep this list. Record every approval under `## Approvals` of `board.md`.
 
 ## 6. Closing panes and cleaning up
 
-- **Brief done** (`DONE` checked): do NOT close; the pane stays `idle` for the role's next work (SKILL.md § 5 Lifecycle).
-- **A role has no work left in the run** (`ba` after Gate 1; a pane whose model the remaining task plan no longer needs): steps 1–2 for that pane only. The worktree stays for a later pane in the same slot.
+- When to close: SKILL.md § 5 Lifecycle. A role with no work left in the run: steps 1–2 for that pane only; the worktree stays for a later pane in the same slot.
 - **End of run** (automatic, after the last side-branch merge of step 4 is green; a failed merge → no cleanup): the whole section. Use the real values from `<TEAM>/team.env` and `board.md`:
 
 1. `git -C <wt> status --short` for each `<ROOT>/.howl/.wt/<slug>-dev-k` and `<ROOT>/.howl/.wt/<slug>-devops`. Uncommitted changes → tell the user, skip that worktree.
@@ -136,4 +122,4 @@ Record every approval under `## Approvals` of `board.md`.
 
 ## 7. Quota, accounts, switching provider
 
-Per [providers.md](providers.md) § 3: pick the first provider in `fallback` that still has an account with quota (agy > codex > claude, shared by every role), model by tier; every account exhausted → the next provider in `fallback`; every provider exhausted → stop handing out new work, tell the user the earliest reset time. Record the account / provider in use in the Panes table; every switch (reason, from → to) under `## Decisions` of `board.md`.
+[providers.md](providers.md) § 3.
