@@ -192,7 +192,8 @@ self_check() {
   t anchor         layouts.json       term_b       --arg t tab_1 --argjson skip '["term_pm"]' "$F_ANCHOR"
   t screen-tail    screen-503.json    "UNAVAILABLE (code 503): No capacity available for model gemini-flash" "$F_SCREEN | split(\"\n\") | .[-2]"
   p() { # p <name> <file> <expected provider_error>
-    local got; got=$(jq -r "$F_SCREEN" "$fx/$2" | provider_error)
+    local got; [ -f "$fx/$2" ] || { echo "skip $1 (no $2)"; return; }
+    got=$(jq -r "$F_SCREEN" "$fx/$2" | provider_error)
     [ "$got" = "$3" ] || { echo "fail $1: got '$got', want '$3'"; exit 1; }
     n=$((n + 1))
   }
@@ -200,7 +201,8 @@ self_check() {
   p provider-quota    screen-quota.json quota
   p provider-none     screen-api.json   ""
   a() { # a <name> <file> <dead|alive>
-    local got=alive; jq -r "$F_SCREEN" "$fx/$2" | api_dead && got=dead
+    local got=alive; [ -f "$fx/$2" ] || { echo "skip $1 (no $2)"; return; }
+    jq -r "$F_SCREEN" "$fx/$2" | api_dead && got=dead
     [ "$got" = "$3" ] || { echo "fail $1: got '$got', want '$3'"; exit 1; }
     n=$((n + 1))
   }

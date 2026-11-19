@@ -3,7 +3,7 @@ name: pm-orca
 description: 'PM role, pane executor for pm-orchestrate on Orca: the root pane is PM and BA; Dev, Tester and DevOps each run as a split pane of one Orca tab (agy > codex > claude, model by tier), briefed through files. Use for "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev". Requires the Orca app, the `orca` CLI and a claude root pane. Not for: work one agent can do (pm-orchestrate), Orca''s own `orchestration` skill.'
 argument-hint: <feature to build>
 metadata:
-  version: "0.7.0"
+  version: "0.7.1"
 ---
 
 # pm-orca

@@ -2,6 +2,12 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.7.1] - 2026-11-19
+
+### Fixed
+
+- `pane.sh --self-check` chạy từ bản đã cài (không kèm `tests/fixtures`) báo `fail provider-capacity`. Các kiểm mới của 0.7.0 giờ bỏ qua fixture thiếu như các filter cũ, và lệnh kết thúc bằng `self-check: no fixtures`. Chức năng `open` / `send` / `find` / `watchdog` không đổi.
+
 ## [0.7.0] - 2026-11-19
 
 Sửa theo ba sự cố của run benchmark ngày 18/11 (tab Orca chưa mount, agy 503 đứng 70 phút, pane PM đứng 4 giờ sau lỗi mạng) và chi phí PM. Kiểm trên Orca 1.4.258: `pane.sh --self-check` qua (18 filter), watchdog chạy thật trên một pane thử; phần thử lại khi tab chưa mount và phát hiện lỗi provider mới kiểm bằng CLI giả lập. Dòng `term_unmounted` trong fixture `list.json` và các fixture `screen-*.json` viết tay theo dạng JSON thật.
