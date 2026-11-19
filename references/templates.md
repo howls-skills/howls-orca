@@ -10,7 +10,7 @@ see your context: fill every key.
 
 ```markdown
 # Brief <ID> → <pane>
-- Role: <ba | dev | tester | devops> · Skill: <skill> (+ override `<skill>-x-*` when present) · file: <SKILL.md path from <TEAM>/skills.tsv>
+- Role: <dev | tester | devops> · Skill: <skill> (+ override `<skill>-x-*` when present) · file: <SKILL.md path from <TEAM>/skills.tsv>
 - Role boundary: <...> · Worktree / branch: <path> / <branch | none>
 - Prepare: <git merge feat/<slug> | nothing>
 - Process: <plan only → write <plan file>, STATUS: PLAN_READY → wait for the PM's "Plan approved" → execute | execute at once>
@@ -19,7 +19,7 @@ see your context: fill every key.
 - Sources: <ROOT>/.howl/ba/srs/<slug>.md §<n> · <ROOT>/.howl/ba/design/<slug>.md §<n> + its Test seams | none
 - Fallback: <only when the skill is missing: the Fallback section of pm-orchestrate for this role>
 - Entry points: <file:symbol the PM surveyed> (never for a tester)
-- App: <test environment URL | local run command> (tester, devops) · Browser: <orca (profile <id>) | playwright> (tester, web cases)
+- App: <test environment URL | local run command> (tester, devops) · Browser: <orca (profile <id>) | playwright> (tester; mandatory when the brief has web cases)
 - May edit: <...> · Must not edit: <...>
 - Repo constraints: <...> · Principles: <...>
 - Verify: <the task's Verify command + lint / typecheck / test / coverage commands + mandatory report lines>
@@ -33,13 +33,12 @@ IDs by role:
 
 | ID | Pane | Skill | Process | Notes |
 |---|---|---|---|---|
-| `BA-SRS`, `BA-DESIGN` | ba | `ba-srs`, `ba-design` | at once | `.howl/ba/srs/<slug>.md`, `.howl/ba/design/<slug>.md`, `status: draft` |
 | `T-nn` | dev-k | `dev-implement` | `hard` / schema / API → plan only, plan at `<ROOT>/.howl/dev/plans/<slug>-t<n>.md` (the `dev-implement` task id of `T-nn`); `easy` / `medium` → at once | mode `deferred` (default) \| `strict`; Verify: `TEST-FIRST:` / `COVERAGE:` (`RED:` / `GREEN:` in `strict`), `C1: <n>% \| statement-only` |
 | `REVIEW-T-nn` | dev-k ≠ the coder | `dev-review review` | at once | cwd `<ROOT>`, read-only; review `git -C <ROOT> diff <merge-base>..<merge commit>` + `<TEAM>/reports/T-nn.md`; no lint / test run; writes only `<TEAM>/reviews/REVIEW-T-nn.md` |
 | `FIX-NN` | dev-k | `dev-bugfix batch bug-NN` | original task tier `hard` → plan only; otherwise at once | writes `<ROOT>/.howl/dev/fixes/fix-NN.md`, `answers: bug-NN`; the brief carries the batch history |
 | `TC-<module>` | tester-k | `tester-testcase` | at once | level `happy \| normal \| carefully` from `## Team`; SRS + design only; entry (c) without SRS → from the user's request, noted `source: request` |
 | `RUN-<feature>` | tester-k | `tester-run`, `tester-evidence` | at once | App + Browser + the batch number `bug-NN` assigned by the PM |
-| `RETEST-NN` | tester-k | `tester-run retest fix-NN` | at once | updates the bug batch Status |
+| `RETEST-NN` | tester-k | `tester-run retest fix-NN` | at once | App + Browser as in `RUN`; updates the bug batch Status |
 | `REPORT` | tester-1 | `tester-report` | at once | collects every module → acceptance verdict |
 | `DOCS` | dev-1 | `dev-docs` | at once | cwd `<ROOT>`, CHANGELOG `[Unreleased]` |
 | `OPS-PIPE` | devops | `devops-pipeline` | plan only | gate lint / build / unit + C1 |
@@ -53,7 +52,7 @@ IDs by role:
 - DOC_LANG: <...>
 - Commands: lint `<…>` · typecheck `<…>` · build `<…>` · test `<…>` · coverage `<…>` (from `.howl/config.yaml` `commands:` or the repo; none → `pending`)
 - Test environment: `<envs.test.url | local: <command that runs the app>>`
-- Providers (`.howl/orca.yaml`): order `<agy > codex > claude>` for every role · models by tier of the provider in use: easy `<…>` · medium `<…>` · hard plan `<…>`
+- Providers (`.howl/orca.yaml`): order `<agy > codex > claude>` for every role · models by tier of the provider in use: easy `<…>` · medium `<…>` · hard plan `<…>` · tester `<…>`
 - Accounts: agy `<acct, … | none>` · codex `<…>` · claude `<…>`
 - Team: tester `off | happy | normal | carefully` · devops `on | off`
 - Task plan: <ROOT>/.howl/pm/plans/<slug>.md | none (entry c) · Ledger: <ROOT>/.howl/pm/runs/<slug>.md | board.md

@@ -6,15 +6,18 @@ CLI syntax: `orca --help` and `orca skills get orca-cli --full` (match the insta
 
 ```bash
 # Hand over work — ONE Bash command with run_in_background: true
-ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh send <H> "Plan approved. Execute brief <TEAM>/briefs/T-03.md, write report <TEAM>/reports/T-03.md" <AGENT_TIMEOUT_MS>
-#   RESULT=idle (exit 0) · blocked:<reason> (3) · timeout (4) · not-started (5) · error (1)
+ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh send <H> "Plan approved. Execute brief <TEAM>/briefs/T-03.md, write report <TEAM>/reports/T-03.md" <AGENT_TIMEOUT_MS> <TEAM>/reports/T-03.md
+#   RESULT=idle (exit 0) · blocked:<reason> (3) · timeout (4) · not-started (5) · provider:quota|capacity (6) · error (1), then PANE=<H>
+# Results handled together (SKILL.md § 6 principle 3) — still ONE background command, one RESULT line per pane
+export ORCA=<ORCA>; bash "<SKILL_DIR>/scripts/pane.sh" send <H1> "<prompt>" <ms> <file1> & bash "<SKILL_DIR>/scripts/pane.sh" send <H2> "<prompt>" <ms> <file2> & wait
+#   `wait` exits 0 whatever the panes returned: read the RESULT lines, not the exit code
 
 # Diagnosis (only after the background command exited: timeout, idle without STATUS, incident)
 orca terminal list --json                          # live panes: handle, tabId, leafId, connected, orphaned
 orca worktree ps --json                            # agents per worktree
 orca terminal read --terminal <H> --screen --json  # the current frame (dialog, status line)
 orca terminal read --terminal <H> --limit 200 --json   # output history
-ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh find <Key>   # HANDLE=… STATE=live|orphaned, or STATE=lost
+ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh find <Key>   # HANDLE=… STATE=live|orphaned, or STATE=lost; brings an unmounted tab on screen first
 
 # Pane label, closing a pane
 orca terminal set-pane-title --terminal <H> --title "dev-1 - <provider> <model> - <acct>" --json   # lost on app restart → set again
@@ -38,6 +41,7 @@ orca ports --worktree path:<ROOT> --json           # .result.ports[]: `url` when
 When the background command exits:
 - `RESULT=idle` → read the output file named in the brief (plan, report, review …).
 - `RESULT=blocked:<reason>` → § 3.
+- `RESULT=provider:quota|capacity` → the output file has no fresh `STATUS:` and the screen shows a provider error: providers.md § 3.
 - `RESULT=timeout` → `orca terminal read --terminal <H> --screen --json`.
   - Still working → run in the background again `orca terminal wait --terminal <H> --for tui-idle --timeout-ms <AGENT_TIMEOUT_MS> --json` (no new `send`).
   - 2 timeouts in a row on the same task → tell the user.
@@ -53,7 +57,9 @@ When the background command exits:
 - `blocked:agent-hooks-review-prompt` (codex "Hooks need review"): trusting a hook is the user's decision → ask, leave the state as is.
 - `blocked:agent-interactive-prompt`: another dialog (welcome screen, model picker …). Read the screen; only a "Press enter to continue" notice → bare Enter; anything outside the self-approval list of § 5 → ask the user.
 - Every dialog: read `--screen` FIRST, never press Enter in a loop.
-- `terminal_handle_stale` or a command failing midway: usually the Orca app quit or restarted (panes survive through the terminal daemon, but a handle may be replaced and a pane may come back `orphaned`, i.e. alive with no visible tab). `orca status --json`; `runtime.state: not_running` → `orca open --json`; then `pane.sh find <Key>` for each open pane: `STATE=live` → use the printed handle (update the Panes table when it changed) and run the wait again in the background (no new `send`); `STATE=orphaned` → `orca terminal close --terminal <HANDLE>`, then open a new pane (last bullet of this list); `STATE=lost` → the pane is gone, open a new one. Never send to both an old and a replacement handle.
+- `pane.sh open` reports "no handle" and `orca terminal list --json` shows the anchor pane `orphaned: true`: the run's tab is not mounted in the UI (it was opened by CLI without focus). `pane.sh open` and `pane.sh find` already ran `orca terminal switch` and looked again. Still failing → keep working through the handles, ask the user to bring the run's tab on screen, then run `pane.sh find <anchor pane Key>` once: `STATE=live` → open. A pane created meanwhile: read its screen, confirm its cwd, record it in the Panes table.
+- You are prompted "The last turn ended on an API error" (the watchdog of SKILL.md § 0.3): read the ledger, `board.md` and `team.env` again, check each `## Background` row against the tasks still running, continue at `next:`.
+- `terminal_handle_stale` or a command failing midway: usually the Orca app quit or restarted (panes survive through the terminal daemon, but a handle may be replaced and a pane may come back `orphaned`, i.e. alive with no visible tab). `orca status --json`; `runtime.state: not_running` → `orca open --json`; then `pane.sh find <Key>` for each open pane: `STATE=live` → use the printed handle (update the Panes table when it changed) and run the wait again in the background (no new `send`); `STATE=orphaned` (`find` already tried to mount the tab) → the pane still answers through its handle but nothing can be split from it: a brief still running in it (`## Background`) → keep it, run the wait again and ask the user to bring the run's tab on screen; idle → `orca terminal close --terminal <HANDLE>`, then open a new pane (the "agent died" bullet below); `STATE=lost` → the pane is gone, open a new one. Never send to both an old and a replacement handle.
 - The Orca app quits repeatedly while a worker runs, or a worker sits on "Running command…" with no child process (`pgrep -P <agent pid>` empty). Stop handing out new work, tell the user; suggest moving that role to another provider or running the run with `subagents`.
 - The agent died, the pane is at a shell prompt: send the start command into that pane again — `orca terminal send --terminal <H> --text 'eval "$(<tool> env <acct>)" && command <cli> <flags>' --enter --json` (provider + model + account from the Panes table), wait for idle. The pane is gone → open a new split in the run's tab per SKILL.md § 0.4 (never a new tab), update the Panes table. Send `<TEAM>/worker.md` + the current brief again and note it on the board (the new agent remembers nothing).
 - The start command reports a flag error (e.g. codex `--ask-for-approval … cannot be used with …`): it ran through a shell alias. Always call `command <cli>`.
@@ -101,14 +107,14 @@ You MAY approve:
 - Trusting the folders `<ROOT>`, `<ROOT>/.howl`, `<ROOT>/.howl/.wt/<slug>-dev-k`, `<ROOT>/.howl/.wt/<slug>-devops` (and `<ROOT>/.howl` through `--add-dir`).
 - Deploying to the **test** environment and calling the test app (browser / HTTP) when Gate 1 switched DevOps / Tester on, exactly at `envs.test` of `.howl/config.yaml`.
 - A worker plan that meets every criterion of § 4.3.
-- The rare permission dialog (agy in bypass mode usually asks nothing): reading / searching project files; creating / editing files inside the brief's scope and inside `<TEAM>`; running tests, lint, typecheck, build, formatter; `git status/diff/log/add/commit`; `git merge` between `feat/<slug>*` branches; installing dependencies from the existing lockfile without changing it (e.g. `npm ci`, `pnpm install --frozen-lockfile`).
+- The rare permission dialog (agy in bypass mode usually asks nothing): reading / searching project files; creating / editing files inside the brief's scope and inside `<TEAM>`; running tests, lint, typecheck, build, formatter; `git status/diff/log/add/commit`; `git merge` between `feat/<slug>*` branches; installing dependencies from the existing lockfile without changing it (e.g. `npm ci`, `pnpm install --frozen-lockfile`); the out-of-tree coverage measurement of `dev-implement` (`references/coverage.md` §1b).
 
-You MUST ask the user before approving anything under the four stop reasons of `pm-orchestrate` `references/delegation.md`, plus the pane-specific ones: a dependency or lockfile change, network beyond lockfile installs and the test environment, `git push` / `reset --hard` / `rebase` / force, `rm -rf` or mass deletion, editing files outside the project and the team's worktrees, deleting a branch other than `branch -d` of side branches during cleanup (§ 6), editing CI or infrastructure, anything you are not sure about (leave the blocked state as is and ask). Bypassed workers ask no permission: `worker.md` (`STATUS: NEED_INPUT`), the brief and the diff check of § 4.5 keep this list. Record every approval under `## Approvals` of `board.md`.
+You MUST ask the user before approving anything under the four stop reasons of `pm-orchestrate` `references/delegation.md`, plus the pane-specific ones: a dependency or lockfile change, network beyond lockfile installs and the test environment (the coverage measurement above excepted), `git push` / `reset --hard` / `rebase` / force, `rm -rf` or mass deletion, editing files outside the project and the team's worktrees, deleting a branch other than `branch -d` of side branches during cleanup (§ 6), editing CI or infrastructure, anything you are not sure about (leave the blocked state as is and ask). Bypassed workers ask no permission: `worker.md` (`STATUS: NEED_INPUT`), the brief and the diff check of § 4.5 keep this list. Record every approval under `## Approvals` of `board.md`.
 
 ## 6. Closing panes and cleaning up
 
 - When to close: SKILL.md § 5 Lifecycle. A role with no work left in the run: steps 1–2 for that pane only; the worktree stays for a later pane in the same slot.
-- **End of run** (automatic, after the last side-branch merge of step 4 is green; a failed merge → no cleanup): the whole section. Use the real values from `<TEAM>/team.env` and `board.md`:
+- **End of run** (automatic, after the last side-branch merge of step 4 is green; a failed merge → no cleanup): the whole section, then stop the watchdog's background task. Use the real values from `<TEAM>/team.env` and `board.md`:
 
 1. `git -C <wt> status --short` for each `<ROOT>/.howl/.wt/<slug>-dev-k` and `<ROOT>/.howl/.wt/<slug>-devops`. Uncommitted changes → tell the user, skip that worktree.
 2. Panes still marked `open` in the Panes table → close exactly those, touch no other pane (closing a pane ends the agent inside), mark them `closed`:

@@ -1,6 +1,6 @@
 # Providers: agy · codex · claude
 
-The root pane (PM) runs claude; worker panes run any provider. Every role and task shares one provider order (agy > codex > claude) read from `<ROOT>/.howl/orca.yaml`; this file covers starting an agent, choosing an account, reading quota, and where each provider loads skills from.
+The root pane (PM and BA) runs claude; worker panes (Dev, Tester, DevOps) run any provider. Every worker role and task shares one provider order (agy > codex > claude) read from `<ROOT>/.howl/orca.yaml`; this file covers starting an agent, choosing an account, reading quota, and where each provider loads skills from.
 
 ## 1. Config `<ROOT>/.howl/orca.yaml` (git-tracked)
 
@@ -12,11 +12,13 @@ accounts:                           # account priority; auto = `hag list` / `hcx
   agy: auto
   codex: auto
   claude: auto
-models:                             # tier → model; hard = the model that plans hard tasks and runs the ba role (a list = the order to try); hard tasks are coded on medium
-  agy:    { easy: auto-flash, medium: auto-flash, hard: [auto-opus, auto-sonnet, auto-flash] }
-  codex:  { easy: auto, medium: auto, hard: auto }
-  claude: { easy: sonnet, medium: sonnet, hard: opus }
+models:                             # tier → model; hard = the model that plans hard tasks (a list = the order to try); hard tasks are coded on medium; tester = the tester role's model
+  agy:    { easy: auto-flash, medium: auto-flash, hard: [auto-opus, auto-sonnet, auto-flash], tester: auto-sonnet }
+  codex:  { easy: auto, medium: auto, hard: auto, tester: auto }
+  claude: { easy: sonnet, medium: sonnet, hard: opus, tester: sonnet }
 ```
+
+- `tester` missing from a provider's map (a file older than this key) → the value above for that provider, never `easy`: a flash tester marks cases Pass without checking them.
 
 - agy: `auto-flash` = the highest-version `gemini-*-flash-high`; `auto-opus` / `auto-sonnet` = the highest-version opus / sonnet in `agy models` (block 0.2 of SKILL.md).
 - `auto` (codex): pass no `-m`, codex uses its default model.
@@ -41,13 +43,16 @@ Check quota (table § 2) before opening each pane. Switch account with `eval "$(
 
 1. Provider = the first element of `fallback` with at least one account that has quota for the model needed. Default agy > codex > claude, for every role and task.
 2. Account = the first account in `accounts.<provider>` with quota (table § 2) for the model group needed.
-3. agy, planning a `hard` task and every brief of the `ba` role — walk the list `models.agy.hard`: `auto-opus`, then `auto-sonnet`, on any agy account with quota in the group "Claude and GPT models" (try every account before lowering the model). The group is exhausted on every agy account → `auto-flash`, still agy, no provider switch. Record the downgrade under `## Decisions`.
-4. agy, tiers `easy` / `medium` and coding a `hard` task: `auto-flash`; never spend opus / sonnet quota.
-5. Switch provider ONLY when every account of the current provider is out of quota for the work: agy exhausted → codex; codex exhausted → claude; use the same tier's model of the new provider.
-6. Every provider exhausted → stop handing out new work, tell the user the earliest reset time.
-7. Record provider + account + model in the Panes table; every switch (reason, from → to) under `## Decisions` of `board.md`.
+3. agy, planning a `hard` task — walk the list `models.agy.hard`: `auto-opus`, then `auto-sonnet`, on any agy account with quota in the group "Claude and GPT models" (try every account before lowering the model). The group is exhausted on every agy account → `auto-flash`, still agy, no provider switch. Record the downgrade under `## Decisions`.
+4. Role `tester`, every brief: `models.<provider>.tester`. agy: any account with quota in that model's group; the group exhausted on every agy account → the next provider (step 6), never a lower model.
+5. agy, tiers `easy` / `medium` and coding a `hard` task: `auto-flash`; never spend opus / sonnet quota.
+6. Switch provider ONLY when every account of the current provider is out of quota for the work, or on a capacity error (below): agy exhausted → codex; codex exhausted → claude; use the same tier's model (or `tester`) of the new provider.
+7. Every provider exhausted → stop handing out new work, tell the user the earliest reset time.
+8. Record provider + account + model in the Panes table; every switch (reason, from → to) under `## Decisions` of `board.md`.
 
-Quota runs out midway (the wait returns and the output file has no `STATUS:`, the screen says quota / rate limit / usage limit / resource exhausted): read the screen to confirm → quit the agent to the shell → choose again per steps 1–5 → send into the same pane `eval "$(<tool> env <new acct>)" && command <cli> <flags>` (orca-ops.md § 3), relabel with `terminal set-pane-title` → hand over "Read <TEAM>/worker.md, brief <file>[, approved plan <file>], continue from the current worktree state". Never reset the worktree.
+Capacity error (`RESULT=provider:capacity`, or the screen says `503`, `No capacity`, `Model unavailable` or `overloaded`): the model is down for every account while the quota tool still shows quota. Read the screen once to confirm the last lines are the provider's own error, not the worker's output. Then never let the pane run a second timeout and never ask the user: quit the agent, take the next model of the tier's list, else the next provider of `fallback`, start it in the same pane and hand over as below (work already in the worktree stays). Record the switch under `## Decisions` and as a `Ruling:`.
+
+Quota runs out midway (`RESULT=provider:quota`, or the wait returns, the output file has no `STATUS:` and the screen says quota / rate limit / usage limit / resource exhausted): read the screen to confirm → quit the agent to the shell → choose again per steps 1–6 → send into the same pane `eval "$(<tool> env <new acct>)" && command <cli> <flags>` (orca-ops.md § 3), relabel with `terminal set-pane-title` → hand over "Read <TEAM>/worker.md, brief <file>[, approved plan <file>], continue from the current worktree state". Never reset the worktree.
 
 ## 4. Skills: install once, every provider loads them
 

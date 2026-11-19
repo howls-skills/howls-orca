@@ -2,6 +2,33 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.7.0] - 2026-11-19
+
+Sửa theo ba sự cố của run benchmark ngày 18/11 (tab Orca chưa mount, agy 503 đứng 70 phút, pane PM đứng 4 giờ sau lỗi mạng) và chi phí PM. Kiểm trên Orca 1.4.258: `pane.sh --self-check` qua (18 filter), watchdog chạy thật trên một pane thử; phần thử lại khi tab chưa mount và phát hiện lỗi provider mới kiểm bằng CLI giả lập. Dòng `term_unmounted` trong fixture `list.json` và các fixture `screen-*.json` viết tay theo dạng JSON thật.
+
+### Added
+
+- Khoá tuỳ chọn `models.<provider>.tester` trong `.howl/orca.yaml`: model của vai tester (agy `auto-sonnet`, codex `auto`, claude `sonnet`). File cũ thiếu khoá thì dùng các giá trị này.
+- `pane.sh watchdog <key pane PM>` (key = `$ORCA_PANE_KEY`): chạy nền từ Phase 0 khi PM ở trong Orca; lượt chạy của PM chết vì `API Error` thì tự gửi một câu để PM đọc lại ledger và chạy tiếp. Theo pane bằng key nên vẫn chạy sau khi app Orca khởi động lại; dừng lúc dọn dẹp cuối run.
+- `pane.sh send` nhận thêm đường dẫn tệp output: hết chờ mà tệp chưa có dòng `STATUS:` mới và màn hình có lỗi provider thì trả `RESULT=provider:quota|capacity` (exit 6).
+- Fixture `screen-503.json`, `screen-quota.json`, `screen-api.json`, `screen-api-resumed.json`.
+
+### Changed
+
+- **BREAKING:** không còn pane `ba`. Pane gốc giữ hai vai PM và BA: tự viết SRS, design và phần thêm vào `DESIGN.md` bằng `ba-srs`, `ba-design`, `ba-ui`, cả ở bước 1 lẫn khi sửa SRS / design giữa run. Bỏ brief `BA-SRS`, `BA-DESIGN`; Phase 0 (nhánh, team, watchdog) chạy khi cần pane đầu tiên, tức sau Gate 1.
+- **BREAKING:** pane `tester-k` không còn dùng tier `easy` (Gemini flash trên agy) mà dùng `models.<provider>.tester`. Nhóm quota của model đó hết trên mọi account agy thì sang provider kế, không hạ xuống flash.
+- Lỗi 503 / "No capacity" / "Model unavailable" / overloaded được xử lý như hết quota của model: PM đọc màn hình xác nhận một lần rồi thoát agent, lấy model kế trong danh sách của tier hoặc provider kế, không chờ thêm một vòng timeout và không hỏi người dùng.
+- `pane.sh open`: tách pane không ra handle và pane neo đang `orphaned` (tab mở bằng CLI không focus) thì tự `orca terminal switch` rồi thử lại một lần. `pane.sh find` tìm được pane của tab chưa mount qua `recordedPaneKey` (trước đây báo `STATE=lost`) và cũng thử mount trước khi báo `orphaned`.
+- Pane `orphaned` còn brief đang chạy thì giữ lại và làm việc qua handle; chỉ đóng pane `orphaned` đang rảnh.
+- `pane.sh send` in `RESULT=… PANE=<handle>`. Các brief có kết quả được xử lý cùng nhau (plan-only của một wave, review của một wave, `TC-*` nhiều module) chạy chung một lệnh nền; PM xử lý mỗi lần chờ trả về trong tối đa hai message.
+- Brief `RUN-*` / `RETEST-*` có case web bắt buộc có dòng `Browser:`.
+- PM được duyệt thay người dùng việc đo coverage ngoài cây của `dev-implement` (tải một công cụ đo); `worker.md` ghi đây không phải lý do dừng.
+- Phase 0 gợi ý một lần: pane PM chạy model cao hơn bậc `medium` thì đổi bằng `/model` để giảm chi phí.
+
+### Removed
+
+- Dòng "Gate 1 hint" (đề xuất `tester: happy` cho run M nhỏ): mức Tester theo rủi ro nay thuộc `pm-orchestrate` `flow.md` bước 2.
+
 ## [0.6.0] - 2026-11-18
 
 Cô đọng theo luật "mỗi luật một chủ" của `pm-orchestrate` 6.0.0. Chưa chạy lại vòng thử trên Orca thật; `pane.sh --self-check` qua (11 filter), khối Phase 0.2 và recipe 0.4 giữ nguyên từng chữ.

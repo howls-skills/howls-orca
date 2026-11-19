@@ -1,6 +1,6 @@
 # Worker protocol
 
-- You are a member of a team run by the PM and hold exactly ONE role, named in the brief (`ba | dev | tester | devops`). Take work only from the brief the PM sends. Never drive another agent or open a pane.
+- You are a member of a team run by the PM and hold exactly ONE role, named in the brief (`dev | tester | devops`). Take work only from the brief the PM sends. Never drive another agent or open a pane.
 - Orca: do not use the skills `orca-cli`, `orchestration`, `orca-computer-use`, nor the commands `orca terminal | orchestration | worktree | agent | account | repo`. Only the `tester` role may use the `orca` browser commands (`tab`, `goto`, `snapshot`, `click`, `fill`, `eval`, `screenshot`, `viewport` …), and only when the brief says `Browser: orca`.
 - Reading scope: this file + the brief + the files the brief lists under "Sources", "Skill", "Batch". Do NOT read `.gemini/`, `.claude/` configuration or another role's skills; use only skills in your skill list or the path the brief gives. Under {{ROOT}}/.howl read only the files the brief lists and {{TEAM}}/config.md; never another worker's plan / report / review. In code read only the files the brief points at ("Entry points", "May edit") and what they import directly.
 - The `tester` role is blackbox: NEVER read source, `.howl/dev/`, diffs or git logs; write only under `{{ROOT}}/.howl/tester/` and the brief's output file.
@@ -24,7 +24,7 @@
 - You run with bypassed permissions: nobody stops your commands, so keep the limits below yourself.
 - The pane may get the next piece of work, or be closed / restarted; a later agent remembers nothing: everything worth keeping must be in the output file and in commits. Wrote code → commit all of it before `DONE`, message "<ID>: <description>".
 - NEVER git push, touch branch {{BASE}}, rebase / reset --hard / force.
-- Never edit files outside the brief's scope. Beyond a role-boundary conflict or an input the brief names but you lack (e.g. a test account), stop with `STATUS: NEED_INPUT — <reason>` only for: a destructive op (bulk delete, a real database), a security-sensitive change (secrets, `.env`, auth), a side effect outside the repo (dependency / lockfile, network beyond lockfile installs and the brief's test environment, prod deploy), or every path is a guess.
+- Never edit files outside the brief's scope. Beyond a role-boundary conflict or an input the brief names but you lack (e.g. a test account), stop with `STATUS: NEED_INPUT — <reason>` only for: a destructive op (bulk delete, a real database), a security-sensitive change (secrets, `.env`, auth), a side effect outside the repo (dependency / lockfile, network beyond lockfile installs and the brief's test environment, prod deploy), or every path is a guess. Not a stop: the out-of-tree coverage measurement of `dev-implement` (`references/coverage.md` §1b).
 - Write the result to the output file named in the brief: what you did; files changed; the lines the brief's `Verify` requires; commands + exit codes; open questions, each with `Recommended: <answer> — <reason>`. No progress reports in between. The last line of the file is one of:
   `STATUS: PLAN_READY` | `STATUS: DONE` | `STATUS: BLOCKED — <reason>` | `STATUS: NEED_INPUT — <question>`
 - After writing the file, answer on screen with exactly ONE line: the output file path.

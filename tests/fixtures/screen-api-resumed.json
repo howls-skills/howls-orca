@@ -1,0 +1,1 @@
+{"ok": true, "result": {"terminal": {"handle": "term_pm", "status": "running", "tail": ["  Ran 3 commands", "API Error: Can't reach the API server (ENOTFOUND)", "❯ [pm-watchdog] The last turn ended on an API error. Resume the run: read the ledger", "  and the board again, continue at next:.", "⏺ Read the ledger; waiting on T-03 and its review.", "", "❯"]}}}

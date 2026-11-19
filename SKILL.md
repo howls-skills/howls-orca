@@ -1,16 +1,16 @@
 ---
 name: pm-orca
-description: 'PM role, pane executor for pm-orchestrate on Orca: each role of a run is a split pane in one Orca tab running a worker agent (agy > codex > claude, model by tier); briefs through files, approves plans. Use for "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev". Requires the Orca app, the `orca` CLI and a claude root pane. Not for: work one agent can do (pm-orchestrate), Orca''s own `orchestration` skill.'
+description: 'PM role, pane executor for pm-orchestrate on Orca: the root pane is PM and BA; Dev, Tester and DevOps each run as a split pane of one Orca tab (agy > codex > claude, model by tier), briefed through files. Use for "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev". Requires the Orca app, the `orca` CLI and a claude root pane. Not for: work one agent can do (pm-orchestrate), Orca''s own `orchestration` skill.'
 argument-hint: <feature to build>
 metadata:
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # pm-orca
 
 Project override: when `.claude/skills/pm-orca-x-*/SKILL.md` exists in the project, read it first; its rules win over this file.
 
-You run in the root pane (claude; inside or outside the Orca app) and you are the PM. One run (one epic, one `<slug>`) = ONE Orca tab; each role in the run is a split pane in that tab, identified by a `term_…` handle. Never open a tab per role: a new tab is only for another epic (another slug). Roles, workflow, gates and ledger belong to `pm-orchestrate` (`## Roles`, `flow.md`, `run-state.md`). This skill is only the **execution channel**: when a step needs a role, open a pane for it, hand over a brief, check the result, close the pane. You never write an SRS, a design, code or test cases, and never run tests or deploy.
+You run in the root pane (claude; inside or outside the Orca app) and you hold two roles: the PM for the whole run, and the BA whenever a step needs one (step 1, every SRS / design fix). As BA you write the SRS, the design and the `DESIGN.md` additions yourself with `ba-srs`, `ba-design` and `ba-ui` loaded, under the BA row of `pm-orchestrate` `## Roles`; there is no BA pane. One run (one epic, one `<slug>`) = ONE Orca tab; Dev, Tester and DevOps each work in a split pane of that tab, identified by a `term_…` handle. Never open a tab per role: a new tab is only for another epic (another slug). Roles, workflow, gates and ledger belong to `pm-orchestrate` (`## Roles`, `flow.md`, `run-state.md`). For Dev, Tester and DevOps this skill is only the **execution channel**: when a step needs one of them, open a pane for it, hand over a brief, check the result, close the pane. You never write code or test cases, and never run tests or deploy.
 
 Before the first `orca` command (and on a timeout, block, dialog, dead agent or cleanup): read [references/orca-ops.md](references/orca-ops.md); Phase 0, opening a pane, exhausted quota: [references/providers.md](references/providers.md). Every pane is opened and driven through `<SKILL_DIR>/scripts/pane.sh` (`open`, `send`, `find`, `anchor`), the only place that parses Orca's JSON; read it only when an Orca upgrade changes a JSON shape. `assets/worker.md` becomes `<TEAM>/worker.md` in block 0.2; open it only to change the worker protocol. Never use `orca orchestration`, `orca agent launch`, `orca worktree create --agent` or `orca account select`: run state lives in the ledger and the `STATUS:` files, panes come only from `pane.sh`.
 
@@ -24,7 +24,7 @@ Empty or not replaced with real content → take the request from the user's mes
 
 ## 1. Entry points
 
-- **(a) pm-orchestrate chose `executor: pm-orca`** → every step pm-orchestrate hands to a role (BA step 1; Dev / Tester / DevOps steps 3–4; `tester-report`, `dev-docs`, `devops-release` …) runs in a pane instead of a subagent, per [§ 8](#8-flowmd-step--pane). [§ Contract](#2-pm-orchestrate-contract).
+- **(a) pm-orchestrate chose `executor: pm-orca`** → BA steps run in the root pane itself; every step pm-orchestrate hands to Dev, Tester or DevOps (steps 3–4; `tester-report`, `dev-docs`, `devops-release` …) runs in a pane instead of a subagent, per [§ 8](#8-flowmd-step--pane). [§ Contract](#2-pm-orchestrate-contract).
 - **(b) "làm PM", "điều phối team"** → load `pm-orchestrate` with `executor: pm-orca`, then entry (a). Size S → say in one line that an Orca team is not worth it; the user still wants it → continue.
 - **(c) Direct dev** ("dev làm X", "giao dev…") → [§ 3](#3-direct-dev).
 
@@ -36,15 +36,13 @@ Empty or not replaced with real content → take the request from the user's mes
 |---|---|
 | Condition | The user answered `executor: pm-orca` at pm-orchestrate `flow.md` step 0.7 (its availability check); at start re-check `orca status --json` → `runtime.reachable: true` and a claude root pane (any size; Gate 1 records it in the plan's `## Team` block: `tester: off\|happy\|normal\|carefully · devops: on\|off · executor: pm-orca`) |
 | Input | `<slug>`; after Gate 1: task plan `.howl/pm/plans/<slug>.md` (task, tier, wave, dependencies, feature), SRS `.howl/ba/srs/<slug>.md`, design `.howl/ba/design/<slug>.md`, ledger `.howl/pm/runs/<slug>.md` |
-| pm-orca does | From step 1: every step handed to a role → a pane per § 8. PM work (task plan, gates, finding classes, ledger) stays with pm-orchestrate in the root pane |
-| Ledger writes | Per `run-state.md`: task `doing (<pane label>)` before the brief goes out, `done` after merge + check; `## Features`, `## Batches` at every batch move; `step:`, `task:`, `updated:` at every transition; `next:` starts with `orca: ` so a resume reloads this skill + `<TEAM>/board.md`; `## Evidence` gets `orca models: …`, diff-check results, commands + exit codes; a decision taken for the user → `Ruling:`. No ledger before Gate 1 → `board.md` only |
-| Does not | Change pm-orchestrate's workflow or gates; edit the SRS, design or task plan (BA / PM work); deploy prod, push or tag before the user confirms |
-| Plan change | Finding `intent_gap` / `bad_spec`, SRS gap, task over its size → stop handing out new work, handle per `flow.md` (the `ba` pane fixes it, Gate 1 again for that part); continue after approval |
+| pm-orca does | BA steps (step 1, every SRS / design fix): the root pane itself with the BA skills loaded; no pane, no brief. From step 3: every step handed to Dev, Tester or DevOps → a pane per § 8. PM work (task plan, gates, finding classes, ledger) stays with pm-orchestrate in the root pane |
+| Ledger writes | Per `run-state.md`: task `doing (<pane label>)` before the brief goes out, `done` after merge + check; `## Features`, `## Batches` at every batch move; `step:`, `task:`, `updated:` at every transition; `next:` starts with `orca: ` so a resume reloads this skill + `<TEAM>/board.md`; `## Evidence` gets `orca models: …`, diff-check results, commands + exit codes; a decision taken for the user → `Ruling:`. No ledger (entry c) → `board.md` only |
+| Does not | Change pm-orchestrate's workflow or gates; hand BA work to a pane; change an approved SRS or design section without a new Gate 1 for it; deploy prod, push or tag before the user confirms |
+| Plan change | Finding `intent_gap` / `bad_spec`, SRS gap, task over its size → stop handing out new work, handle per `flow.md` (you fix the SRS / design as BA, Gate 1 again for that part); continue after approval |
 | Returns | End of step 4: block `### Return — orca <slug>` (≤ 20 lines, `format.md` of pm-orchestrate): **Files**; **Verify** (commands + exit codes, C1); **Tests** (`cases n · passed n · failed n`, `bugs: open n · fixed n · verified n`, `review: block N · nit N`, `tester-report` path); **orca** (`feat/<slug>` · `worktree: removed n / kept n (reason)` · side branches deleted · panes closed · background tasks still running). pm-orchestrate continues at step 5 (Gate 2) |
 
 Finding classes: `flow.md` step 3; the `patch` loop follows the fix-loop breaker of `delegation.md` (≤ 5 rounds, round ≥ 4 opens a new pane on a higher tier). Bug / fix batches use the `handoff.md` formats.
-
-Gate 1 hint (fewer serial steps): a run M with ≤ 2 code tasks and no schema / public API change → suggest `tester: happy`; the user's choice wins.
 
 ## 3. Direct dev
 
@@ -70,31 +68,30 @@ Provider order (agy > codex > claude, shared by every role), accounts, models by
 
 ## 5. Panes
 
-Each role instance = one pane; the worker reads `<TEAM>/worker.md` + its brief:
+BA has no pane: the root pane holds it. Each Dev, Tester and DevOps instance = one pane; the worker reads `<TEAM>/worker.md` + its brief:
 
 | Pane | Model tier | Works in (`--add-dir` for agy / claude) |
 |---|---|---|
-| `ba` | `hard` (the planning model, for SRS and design too) | `<ROOT>` (writes `.howl/ba/`) |
 | `dev-k` | by task tier: `easy` / `medium` / `hard` plan → `medium` code; review ≥ the coder's tier | code / fix: `<ROOT>/.howl/.wt/<slug>-dev-k`, `feat/<slug>-dev-k`, `--add-dir <ROOT>/.howl`; review and step 6: `<ROOT>` |
-| `tester-k` | `easy` | `<ROOT>/.howl` (blackbox, never reads source) |
+| `tester-k` | `tester` (its own key, never a flash model by default) | `<ROOT>/.howl` (blackbox, never reads source) |
 | `devops` | `medium` | pipeline / deploy: `<ROOT>/.howl/.wt/<slug>-devops`, `feat/<slug>-devops`, `--add-dir <ROOT>/.howl`; step 6: `<ROOT>` |
 
-Provider, account and model of a pane: [providers.md](references/providers.md) § 3 (quota checked before opening each pane); skills load per providers.md § 4. Tester web tests use Orca's embedded browser (the brief line `Browser: orca`, a dedicated profile; rules in the tester skills' `conventions.md` § 3).
+Provider, account and model of a pane: [providers.md](references/providers.md) § 3 (quota checked before opening each pane); skills load per providers.md § 4. Tester web tests: the brief's `Browser:` line ([templates.md](references/templates.md) § 1), Orca's embedded browser with a dedicated profile unless the project says otherwise; driver rules in the tester skills' `conventions.md` § 3.
 
 - **Label**: `<role> - <provider> <model> - <account>` (e.g. `dev-1 - agy gemini-3.8-flash-high - backup1`), set by `pane.sh open --title`, changed with `orca terminal set-pane-title` (titles may be lost on an app restart: the Panes table of `board.md` with handle + Key is the source of truth); the run's tab is named `<slug>`. Start flags per provider: [providers.md](references/providers.md) § 2.
-- **Tier**: the task plan's `Tier` column (entry (c): you decide), defined in `pm-orchestrate` `references/delegation.md`; the pane's model = `models.<provider>.<tier>` of `.howl/orca.yaml`.
-- **Lifecycle**: open when a step needs it (0.4) → brief → `DONE` checked (diff / merge / output) → the pane stays `idle` → later work of the same role and cwd (next task on the same model, the fix batch of a task it coded, retest, report) goes to that pane: no cold start, the worker keeps its context. Briefs stay self-contained (the agent may have died). Open a new pane only when every pane of the role is busy, another model / provider is needed (other tier, cross review ≠ coder, tier escalation, provider fallback), or the agent died. Close (orca-ops.md § 6) when the role has no work left in the run: `ba` after Gate 1, `dev-k` / `tester-k` / `devops` at the end of the run (or when the remaining task plan has nothing for the pane's model). Worktree `<ROOT>/.howl/.wt/<slug>-dev-k` belongs to pane `dev-k`; later briefs still start with "Prepare: `git merge feat/<slug>`".
+- **Tier**: the task plan's `Tier` column (entry (c): you decide), defined in `pm-orchestrate` `references/delegation.md`; the pane's model = `models.<provider>.<tier>` of `.howl/orca.yaml` (a `tester-k` pane: `models.<provider>.tester`).
+- **Lifecycle**: open when a step needs it (0.4) → brief → `DONE` checked (diff / merge / output) → the pane stays `idle` → later work of the same role and cwd (next task on the same model, the fix batch of a task it coded, retest, report) goes to that pane: no cold start, the worker keeps its context. Briefs stay self-contained (the agent may have died). Open a new pane only when every pane of the role is busy, another model / provider is needed (other tier, cross review ≠ coder, tier escalation, provider fallback), or the agent died. Close (orca-ops.md § 6) when the role has no work left in the run: `dev-k` / `tester-k` / `devops` at the end of the run (or when the remaining task plan has nothing for the pane's model). Worktree `<ROOT>/.howl/.wt/<slug>-dev-k` belongs to pane `dev-k`; later briefs still start with "Prepare: `git merge feat/<slug>`".
 - **Golden rule**: ONE writing agent per worktree at a time; tasks of one wave share no file; one fix batch has one writing dev at a time. Independent tasks of a wave run in parallel up to `MAX_PARALLEL_DEVS`; separate modules → one `tester-k` each, up to `MAX_PARALLEL_TESTERS`.
 
 ## 6. Principles (mandatory)
 
 1. Long instructions → a brief file in `<TEAM>/briefs/` ([templates.md](references/templates.md) § 1); the worker prompt is ONE sentence pointing at it. The brief gives absolute paths to the SRS §, design §, task, batch and the skill the worker must follow (plus the fallback `SKILL.md` path from `<TEAM>/skills.tsv`).
 2. The worker writes its result to the output file named in the brief, last line `STATUS: PLAN_READY | DONE | BLOCKED — <reason> | NEED_INPUT — <question>`; on screen only one line: the file path.
-3. **No polling.** Every hand-over is ONE Bash command with `run_in_background: true`: `bash <SKILL_DIR>/scripts/pane.sh send <H> "<one-sentence prompt>" <AGENT_TIMEOUT_MS>`; the harness tells you when it exits (`RESULT=`, orca-ops.md § 2). In between: no `terminal read / show / wait`, no `sleep`. A codex / agy root pane is not supported.
+3. **No polling.** Every hand-over is ONE Bash command with `run_in_background: true`: `bash <SKILL_DIR>/scripts/pane.sh send <H> "<one-sentence prompt>" <AGENT_TIMEOUT_MS> <the brief's output file>`; the harness tells you when it exits (`RESULT=… PANE=<H>`, orca-ops.md § 2). Hand-overs whose results you act on together (the plan-only briefs of a wave, the reviews of a wave, `TC-*` of several modules) share one background command, `pane.sh send … & pane.sh send … & wait`: one wake-up for all. A hand-over whose return unblocks other work (a dev task → its merge and review, a deploy → the tester run) keeps its own command. In between: no `terminal read / show / wait`, no `sleep`. A codex / agy root pane is not supported.
 4. Plan gate by tier, file-based (never the provider's plan mode): a brief for tier `hard` code, for a schema / public API / dependency change, and `OPS-PIPE` → prompt "plan ONLY" → the worker writes the plan (`T-nn`: `<ROOT>/.howl/dev/plans/<ID>.md`; others `<TEAM>/plans/<ID>.md`) → you approve or send it back (orca-ops.md § 4). `T-nn` / `FIX-NN` of tier `easy` / `medium` and every other brief → executed at once; safety rests on the brief's file scope + the diff check after `DONE` (orca-ops.md § 4.5).
 5. Never wait on side work: review, test and deploy run in parallel; you move on and handle each when its wait returns.
 6. Shell variables do not survive between Bash calls: use literal values, look them up in `<TEAM>/team.env`.
-7. `<TEAM>/board.md` + the pm-orchestrate ledger are your memory: update after every event, all tables (Panes, Background, Approvals, ledger) in ONE tool call (one heredoc / script). Lost context → read both again + `team.env`.
+7. `<TEAM>/board.md` + the pm-orchestrate ledger are your memory: update after every event, all tables (Panes, Background, Approvals, ledger) in ONE tool call (one heredoc / script). A returned wait costs at most two messages: one Bash that reads the output file, checks the diff, merges and runs the unit tests (orca-ops.md § 4.5); then one message with the board + ledger update and the next hand-over as parallel tool calls. Waits that returned together share those two messages. Lost context → read both again + `team.env`.
 8. A worker's `DONE` is a claim (`pm-orchestrate` rule 4): check `git log`, `git diff --stat`, tests and batch files yourself before merging, moving a batch, writing `done` or closing a pane. An output without a `skills:` line, or whose line lacks the core `SKILL.md` of the skill the brief named → not accepted: prompt the same pane to read the skill and redo the part that deviates.
 9. Role boundary: a brief only assigns work from the role's "Does" cell and copies its "Does not" cell; a tester never receives a source path.
 
@@ -103,7 +100,7 @@ Provider, account and model of a pane: [providers.md](references/providers.md) �
 ### 0.1 Checks
 - `jq`, `git` and the `orca` CLI exist (block 0.2 finds it: PATH, then `/Applications/Orca.app/Contents/Resources/bin/orca`); Orca app ≥ 1.4 runs (`orca open` starts it). Every provider in `.howl/orca.yaml` (`fallback`) needs its CLI (`agy` / `codex` / `claude`) and account tool (`hag` / `hcx` / `hcc`); a provider without its CLI → drop it from the fallback, note it in `## Decisions`; no provider left → ask the user.
 - `git status --short` shows nothing outside `.howl/`; otherwise ask the user (commit or stash).
-- `<TEAM>/board.md` exists → ask the user: continue or change the slug. Continue = read board + `team.env` + ledger, then for every pane marked `open` run `pane.sh find <Key>`: `STATE=live` → keep it (update the handle when it changed); `STATE=orphaned` → the agent still runs in a pane nobody can see: `orca terminal close --terminal <HANDLE>` first, then treat it as closed; `STATE=lost` → closed. Never open a new pane for a role while its old pane is live. Resume at `next:`, skip 0.2–0.3. A branch `feat/<slug>*` or directory `.howl/.wt/<slug>-*` already exists without a board → stop, ask the user, delete nothing.
+- `<TEAM>/board.md` exists → ask the user: continue or change the slug. Continue = read board + `team.env` + ledger, then for every pane marked `open` run `pane.sh find <Key>`: `STATE=live` → keep it (update the handle when it changed); `STATE=orphaned` → the stale-handle bullet of orca-ops.md § 3 (never close a pane whose brief is still running); `STATE=lost` → closed. Never open a new pane for a role while its old pane is live. Resume at `next:`, skip 0.2–0.3. A branch `feat/<slug>*` or directory `.howl/.wt/<slug>-*` already exists without a board → stop, ask the user, delete nothing.
 
 ### 0.2 Branch, provider config, skills, worker.md (ONE Bash command; no worker pane yet)
 
@@ -189,7 +186,7 @@ The block stops midway or worker.md still has `{{` → stop, report to the user 
 
 ### 0.3 Write `<TEAM>/config.md` and `<TEAM>/board.md` ([templates.md](references/templates.md) § 2–3)
 
-PM inside Orca (`$ORCA_TERMINAL_HANDLE` set) → label your own pane: `orca terminal set-pane-title --terminal "$ORCA_TERMINAL_HANDLE" --title "pm - claude <model> - <account>" --json`, and record it in the Panes table with `Key` = `$ORCA_PANE_KEY`. With a ledger → `## Evidence` gets `orca providers: <role> <provider> <model> · …`, `next: orca: …`. Tell the user in one line: team created, provider + model per role, providers lacking core skills (with the install command).
+PM inside Orca (`$ORCA_TERMINAL_HANDLE` set) → label your own pane: `orca terminal set-pane-title --terminal "$ORCA_TERMINAL_HANDLE" --title "pm - claude <model> - <account>" --json`, and record it in the Panes table with `Key` = `$ORCA_PANE_KEY`; then start the watchdog once as a background command, `ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh watchdog "$ORCA_PANE_KEY"` (it re-prompts this pane when a turn dies on an API error; a row in `## Background`, stopped at cleanup; it exits by itself only when the pane is gone → start it again). After Gate 1 the root pane's work is orchestration (SRS / design fixes aside), the `medium` row of the tier table in `pm-orchestrate` `references/delegation.md`: it runs a model above that row's Subagent model → say once that switching it with `/model` lowers the PM cost; the user decides. With a ledger → `## Evidence` gets `orca providers: <role> <provider> <model> · …`, `next: orca: …`. Tell the user in one line: team created, provider + model per role, providers lacking core skills (with the install command).
 
 ### 0.4 Recipe "open a pane for a role"
 
@@ -216,7 +213,7 @@ ORCA="<ORCA from team.env>" bash <SKILL_DIR>/scripts/pane.sh open --mode <MODE> 
 
 | `flow.md` step | Pane opened | Brief | Closed when |
 |---|---|---|---|
-| 1 BA | `ba` | `BA-SRS`, `BA-DESIGN` | Gate 1 approved (SRS and design fixes before Gate 1 reuse the pane) |
+| 1 BA | none: the root pane | no brief: `ba-srs`, `ba-design`, `ba-ui` run in the root pane | — |
 | 3 DevOps | `devops` | `OPS-PIPE` → merge `feat/<slug>-devops`; `OPS-ENV` | end of run (kept for `OPS-DEPLOY-*`) |
 | 3 Dev, each task by wave | `dev-k` (an `idle` pane on the same model first) | `T-nn` (`dev-implement`, mode `deferred` by default) | end of run; merge + green unit tests → the pane takes the next task / fix |
 | 3 cross review | `dev-k` ≠ the coder (an existing `idle` pane first) | `REVIEW-T-nn` | review written; a `patch` finding → the pane that coded the task |
