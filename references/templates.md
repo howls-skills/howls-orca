@@ -19,7 +19,7 @@ see your context: fill every key.
 - Sources: <ROOT>/.howl/ba/srs/<slug>.md §<n> · <ROOT>/.howl/ba/design/<slug>.md §<n> + its Test seams | none
 - Fallback: <only when the skill is missing: the Fallback section of pm-orchestrate for this role>
 - Entry points: <file:symbol the PM surveyed> (never for a tester)
-- App: <test environment URL | local run command> (tester, devops) · Browser: <orca (profile <id>) | playwright> (tester; mandatory when the brief has web cases)
+- App: <test environment URL | local run command> (tester, devops, a dev runtime reproduction) · Browser: <orca (profile <id>) | playwright> (tester, or a dev runtime reproduction; mandatory when the brief needs a web page)
 - May edit: <...> · Must not edit: <...>
 - Repo constraints: <...> · Principles: <...>
 - Verify: <the task's Verify command + lint / typecheck / test / coverage commands + mandatory report lines>
@@ -52,8 +52,8 @@ IDs by role:
 - DOC_LANG: <...>
 - Commands: lint `<…>` · typecheck `<…>` · build `<…>` · test `<…>` · coverage `<…>` (from `.howl/config.yaml` `commands:` or the repo; none → `pending`)
 - Test environment: `<envs.test.url | local: <command that runs the app>>`
-- Providers (`.howl/orca.yaml`): order `<agy > codex > claude>` for every role · models by tier of the provider in use: easy `<…>` · medium `<…>` · hard plan `<…>` · tester `<…>`
-- Accounts: agy `<acct, … | none>` · codex `<…>` · claude `<…>`
+- Providers (`.howl/orca.yaml`): order `<agy > codex (panes) > claude (subagent)>` for every role · models by tier for agy / codex: easy `<…>` · medium `<…>` · hard plan `<…>` · tester `<…>` (claude subagent: tier table of `pm-orchestrate` `references/delegation.md`)
+- Accounts: agy `<acct, … | none>` · codex `<…>`
 - Team: tester `off | happy | normal | carefully` · devops `on | off`
 - Task plan: <ROOT>/.howl/pm/plans/<slug>.md | none (entry c) · Ledger: <ROOT>/.howl/pm/runs/<slug>.md | board.md
 - SRS: <ROOT>/.howl/ba/srs/<slug>.md | none · Design: <ROOT>/.howl/ba/design/<slug>.md | none
@@ -69,6 +69,7 @@ Step: <flow.md 1–6 | entry c> | Wave: <n> | Entry: pm-orchestrate | direct dev
 | Handle | Key | Label | Role | Provider | Model | Account | State |
 |--------|-----|-------|------|----------|-------|---------|-------|
 | <term_…> | <tabId>:<leafId> | pm - <provider> <model> - <account> | pm | <provider> | <model> | <account> | open |
+| agent:dev-2 | - | dev-2 - claude opus - subagent | dev | claude | opus | subagent | open |
 
 ## Background
 | Task | Pane | Started | Timeout at | State |
@@ -89,4 +90,4 @@ Status: TODO → PLANNING → PLAN_APPROVED → IN_PROGRESS → DONE → MERGED 
 ## Decisions (the user's answers, account switches, spike results)
 ```
 
-Pane label: `<role> - <provider> <model> - <account>`. `Key` = the `KEY=` printed by `pane.sh open` (stable id used by `pane.sh find` after an app restart). Pane state: open | closed. A background task = brief ID + step (plan | work | wait); state running | returned | timeout.
+Pane label: `<role> - <provider> <model> - <account>`. `Key` = the `KEY=` printed by `pane.sh open` (stable id used by `pane.sh find` after an app restart). A claude subagent (SKILL.md § 5) gets a row too: Handle `agent:<name>`, Key `-`, Account `subagent`, like the `dev-2` example. Pane state: open | closed. A background task = brief ID + step (plan | work | wait); state running | returned | timeout.

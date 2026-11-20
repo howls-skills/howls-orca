@@ -2,8 +2,13 @@
 # pane.sh — the one place in pm-orca that knows the JSON shapes of the Orca CLI.
 #   pane.sh open   --mode in-orca|new-tab|split [--anchor <handle>] [--direction vertical|horizontal]
 #                  --root <ROOT> --slug <slug> --cwd <dir> --cmd '<agent start command>' --title '<pane label>'
-#                  [--no-wait]   (a pane that runs no agent, e.g. `app - local`)
-#                  → PANE=<handle> KEY=<tabId>:<leafId> READY=idle|blocked:<reason>|timeout|unknown
+#                  --pick gemini|claude   (agent pane: runs `pick` first; --cmd must start the picked `hag|hcx env <account>)`)
+#                  [--no-wait]   (a pane that runs no agent, e.g. `app - local`; needs no --pick)
+#                  → PANE=<handle> KEY=<tabId>:<leafId> READY=idle|blocked:<reason>|timeout|unknown PROVIDER=<p> ACCOUNT=<a>
+#                  | PANE=none PROVIDER=claude ACCOUNT=subagent (7: no pane, do it as a claude subagent) | die (1)
+#   pane.sh pick   gemini|claude [--root <ROOT>] [--out <provider>[:<account>[:<minutes>]]]...
+#                  → `out: <provider> <account> <reason>` lines, then PROVIDER=agy|codex ACCOUNT=<a> (0)
+#                    | PROVIDER=claude ACCOUNT=subagent (0) | PROVIDER=none (2); --out marks an account (or all) out
 #   pane.sh send   <handle> '<prompt>' [timeout-ms] [output-file]      (run it as ONE background command)
 #                  → RESULT=idle (0) | blocked:<reason> (3) | timeout (4) | not-started (5) | error (1)
 #                    | provider:quota|capacity (6; only with output-file: no fresh STATUS line + provider error on screen)
@@ -13,12 +18,13 @@
 #   pane.sh find   <tabId>:<leafId>                      → HANDLE=<handle> STATE=live|orphaned (0) | STATE=lost (2)
 #                                                        (an unmounted tab is switched to, i.e. brought on screen, before it counts as orphaned)
 #   pane.sh anchor <tabId> [<handle to skip> ...]        → shallowest pane of the tab's layout tree (2 = unknown)
-#   pane.sh --self-check                                 runs the jq filters on tests/fixtures/*.json
+#   pane.sh --self-check                                 runs the filters and parsers on tests/fixtures/*
 # The script does the waiting; the PM calls it once and never polls.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ORCA=${ORCA:-$(command -v orca || echo /Applications/Orca.app/Contents/Resources/bin/orca)}
+QDIR=${HOWL_QUOTA_DIR:-$HOME/.howl/quota}   # out markers <provider>-<account|ALL>-<gemini|claude|all>, content = expiry epoch
 
 # --- jq filters (the only place the JSON shapes live) -------------------------------------------------------------
 F_HANDLE='.result.split.handle // .result.terminal.handle // ([.result? | .. | .handle? // empty][0]) // empty'
@@ -39,6 +45,10 @@ P_CAPACITY='\(code 503\)|No capacity available|Model unavailable|overloaded_erro
 P_QUOTA='quota|rate limit|usage limit|resource[ _]exhausted'                                                # any case
 P_API='^[^[:alnum:]]*API Error'       # the line Claude Code prints when a turn dies; not a sentence that mentions one
 W_MARK='[pm-watchdog]'                # opens every watchdog prompt, so a frame shows whether an error is newer than it
+# --- account quota texts of `hag quota` / `hcx quota` (the only place they live) -----------------------------------
+Q_ERR='^  lỗi:'                       # an account that cannot be used
+Q_GROUP='^  [^ ]'                     # hag: a model group header; its window lines are indented 4 (a group not printed = unused)
+Q_PCT='^[0-9]+%$'                     # the percent field of a window line: hag = share LEFT, hcx = share USED
 # ponytail: depth = nesting of non-terminal objects in the layout tree, good enough to pick the largest pane;
 # use real pane geometry if Orca ever exposes sizes.
 F_ANCHOR='def leaves(d): if type == "object" then (if .type == "terminal" then {handle, d} else (.[]? | leaves(d + 1)) end)
@@ -57,21 +67,101 @@ api_dead() { # stdin: screen text → 0 when an API error line near the bottom i
   awk -v pat="$P_API" -v mark="$W_MARK" '{ n++; if ($0 ~ pat) e = n; if (index($0, mark)) r = n }
                                          END { exit !(e > r && n - e <= 8) }'
 }
+quota_out() { # quota_out agy <Gemini|Claude> | quota_out codex; stdin: quota text → prints why the account is out (0) | nothing (1)
+  awk -v kind="$1" -v grp="${2:-}" -v err="$Q_ERR" -v ghdr="$Q_GROUP" -v pct="$Q_PCT" '
+    function why(s,   i, r) { for (i = 1; i <= NF; i++) if ($i ~ pct) break
+                              r = (s == "" ? $1 : s " " $1); for (; i <= NF; i++) r = r " " $i; return r }
+    $0 ~ err { sub(/^ +/, ""); print; out = 1; exit }
+    kind == "agy" && $0 ~ ghdr { g = $0; sub(/^ +/, "", g); ing = index(g, grp) > 0; next }
+    kind == "agy" && ing && /^    / { for (i = 1; i <= NF; i++) if ($i ~ pct && $i + 0 == 0) { print why(g); out = 1; exit } }
+    kind == "codex" && /^  [^ ]/ { for (i = 1; i <= NF; i++) if ($i ~ pct && $i + 0 >= 100) { print why(""); out = 1; exit } }
+    END { exit !out }'
+}
+yaml_list() { # <ROOT> <key> [<block>] → items of the one-line list `key: [a, b]` (top level, or under `<block>:`) of .howl/orca.yaml
+  [ -n "$1" ] && [ -f "$1/.howl/orca.yaml" ] || return 0
+  awk -v k="$2" -v b="${3:-$2}" '/^[^ #]/ { blk = $1 }
+    blk == b ":" && $0 ~ "^ *" k ": *\\[" { sub(/^[^[]*\[/, ""); sub(/\].*/, ""); gsub(/,/, " "); print; exit }' "$1/.howl/orca.yaml"
+}
+marked() { # <marker> → prints "marked out until HH:MM" (0) while it is valid; an expired one is deleted (1)
+  local f="$QDIR/$1" t; [ -f "$f" ] || return 1
+  t=$(cat "$f")
+  if [ "${t:-0}" -gt "$(date +%s)" ] 2>/dev/null; then
+    echo "marked out until $(date -r "$t" +%H:%M 2>/dev/null || date -d "@$t" +%H:%M)"; return 0
+  fi
+  rm -f "$f"; return 1
+}
+mark_out() { # <provider>[:<account>[:<minutes>]] <gemini|claude> → writes the marker (no account = every account)
+  local p a m g; IFS=: read -r p a m <<< "$1"
+  case "$p" in agy) g=$2 ;; codex) g=all ;; *) die "pick: --out agy|codex[:<account>[:<minutes>]]" ;; esac
+  case "${m:=60}" in *[!0-9]*) die "pick: --out minutes must be a number, got '$m'" ;; esac
+  mkdir -p "$QDIR" && echo $(( $(date +%s) + m * 60 )) > "$QDIR/$p-${a:-ALL}-$g"
+}
+account_out() { # <provider> <tool> <account> <marker group> <Gemini|Claude> → prints why the account is out (0) | nothing (1)
+  local q rc
+  { marked "$1-$3-$4" || marked "$1-ALL-$4"; } && return 0
+  q=$("$2" quota "$3" 2>&1); rc=$?
+  echo "$q" | quota_out "$1" "$5" && return 0
+  [ "$rc" -eq 0 ] || { echo "quota tool failed (exit $rc): $(echo "$q" | tail -1 | sed 's/^ *//')"; return 0; }
+  return 1
+}
+pick_quota() { # see the header: the provider + account with quota for the work's agy model group
+  local grp=${1:-} pat root="" outs="" s p g tool accts a why
+  case "$grp" in gemini) pat=Gemini ;; claude) pat=Claude ;;
+    *) die "pick: pick gemini|claude [--root <ROOT>] [--out <provider>[:<account>[:<minutes>]]]..." ;; esac
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in --root) root=$2 ;; --out) outs="$outs $2" ;; *) die "pick: unknown flag $1" ;; esac
+    shift 2
+  done
+  for s in $outs; do mark_out "$s" "$grp"; done
+  for p in $(yaml_list "$root" fallback | grep . || echo agy codex claude); do
+    case "$p" in
+      claude) echo "PROVIDER=claude ACCOUNT=subagent"; return 0 ;;
+      agy) tool=${HAG:-hag} g=$grp ;;
+      codex) tool=${HCX:-hcx} g=all ;;
+      *) echo "out: $p ALL unknown provider"; continue ;;
+    esac
+    command -v "$tool" >/dev/null && command -v "$p" >/dev/null || { echo "out: $p ALL CLI or account tool missing"; continue; }
+    accts=$(yaml_list "$root" "$p" accounts)
+    [ -n "$accts" ] || accts=$("$tool" list 2>/dev/null | awk '{ print ($1 == "*" ? $2 : $1) }')
+    [ -n "$accts" ] || { echo "out: $p ALL no accounts"; continue; }
+    for a in $accts; do
+      if why=$(account_out "$p" "$tool" "$a" "$g" "$pat"); then echo "out: $p $a $why"
+      else echo "PROVIDER=$p ACCOUNT=$a"; return 0; fi
+    done
+  done
+  echo "PROVIDER=none"; return 2
+}
 keyrow() { # <tabId>:<leafId> → the pane's row of `terminal list`
   "$ORCA" terminal list --json 2>/dev/null | jq -c --arg t "${1%%:*}" --arg l "${1#*:}" --arg k "$1" "$F_KEYROW" 2>/dev/null | head -1
 }
 
 open_pane() {
   local mode="" anchor="" dir="horizontal" root="" slug="" cwd="" cmd="" title="" nowait="" out h leaf key ready i src n0=""
+  local want="" picked rc pv="" acct="" need
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-wait) nowait=1; shift; continue ;;
       --mode) mode=$2 ;; --anchor) anchor=$2 ;; --direction) dir=$2 ;; --root) root=$2 ;; --slug) slug=$2 ;;
-      --cwd) cwd=$2 ;; --cmd) cmd=$2 ;; --title) title=$2 ;; *) die "open: unknown flag $1" ;;
+      --cwd) cwd=$2 ;; --cmd) cmd=$2 ;; --title) title=$2 ;; --pick) want=$2 ;; *) die "open: unknown flag $1" ;;
     esac
     shift 2
   done
   [ -n "$cwd" ] && [ -n "$cmd" ] && [ -n "$title" ] || die "open: --cwd, --cmd and --title are required"
+  if [ -z "$nowait" ]; then   # an agent pane runs only the provider + account that quota picks
+    [ -n "$want" ] || die "open: an agent pane needs --pick gemini|claude (quota picks provider + account)"
+    picked=$(pick_quota "$want" ${root:+--root "$root"}); rc=$?
+    [ "$rc" -eq 1 ] && exit 1
+    echo "$picked" | grep '^out:' >&2
+    pv=$(echo "$picked" | sed -n 's/^PROVIDER=\([^ ]*\).*/\1/p'); acct=$(echo "$picked" | sed -n 's/^PROVIDER=.* ACCOUNT=//p')
+    case "$pv" in
+      claude) echo "PANE=none PROVIDER=claude ACCOUNT=subagent"; exit 7 ;;
+      agy) need="hag env $acct)" ;;
+      codex) need="hcx env $acct)" ;;
+      *) die "open: no provider has quota for $want (out lines above)" ;;
+    esac
+    case "$cmd" in *"$need"*) ;; *) die "open: quota picked $pv $acct; --cmd starts another one (it must contain '$need')" ;; esac
+  fi
   cmd="cd $(printf '%q' "$cwd") && $cmd"
   case "$mode" in
     in-orca)  # the PM's tab becomes the run's tab; first team pane goes to the right of the PM
@@ -112,7 +202,7 @@ open_pane() {
   fi
   "$ORCA" terminal set-pane-title --terminal "$h" --title "$title" --json >/dev/null 2>&1
   key=$("$ORCA" terminal list --json 2>/dev/null | jqr --arg h "$h" "$F_ROW | \"\(.tabId):\(.leafId)\"")
-  echo "PANE=$h KEY=${key:-unknown} READY=${ready:-unknown}"
+  echo "PANE=$h KEY=${key:-unknown} READY=${ready:-unknown}${pv:+ PROVIDER=$pv ACCOUNT=$acct}"
 }
 
 send_prompt() {
@@ -208,16 +298,35 @@ self_check() {
   }
   a api-dead    screen-api.json         dead
   a api-resumed screen-api-resumed.json alive
+  q() { # q <name> <file> <expected reason, "" = has quota> <quota_out args...>
+    local name=$1 file=$2 want=$3 got; shift 3
+    [ -f "$fx/$file" ] || { echo "skip $name (no $file)"; return; }
+    got=$(quota_out "$@" < "$fx/$file")
+    [ "$got" = "$want" ] || { echo "fail $name: got '$got', want '$want'"; exit 1; }
+    n=$((n + 1))
+  }
+  local e='lỗi: chưa login (open /home/user/.agy-gweb/.gemini/antigravity-cli/antigravity-oauth-token: no such file or directory)'
+  q quota-agy-claude-out   quota-hag.txt            "Claude and GPT models weekly 0% reset 11-25 10:56" agy Claude
+  q quota-agy-gemini-ok    quota-hag.txt            ""   agy Gemini
+  q quota-agy-claude-ok    quota-hag-ok.txt         ""   agy Claude
+  q quota-agy-gemini-ok2   quota-hag-ok.txt         ""   agy Gemini
+  q quota-agy-gemini-out   quota-hag-gemini-out.txt "Gemini models quota 0% reset 11-20 12:41" agy Gemini
+  q quota-agy-claude-ok2   quota-hag-gemini-out.txt ""   agy Claude
+  q quota-agy-error-claude quota-hag-error.txt      "$e" agy Claude
+  q quota-agy-error-gemini quota-hag-error.txt      "$e" agy Gemini
+  q quota-codex-out        quota-hcx.txt            "30d 100% reset Sat 09:45" codex
+  q quota-codex-ok         quota-hcx-ok.txt         ""   codex
   [ "$n" -gt 0 ] || { echo "self-check: no fixtures in $fx"; exit 1; }
   echo "self-check: ok ($n filters)"
 }
 
 case "${1:-}" in
   open) shift; open_pane "$@" ;;
+  pick) shift; pick_quota "$@" ;;
   send) shift; send_prompt "$@" ;;
   watchdog) shift; watchdog "$@" ;;
   find) shift; find_pane "$@" ;;
   anchor) shift; anchor_pane "$@" ;;
   --self-check) self_check ;;
-  *) sed -n '2,16p' "$0" >&2; exit 64 ;;
+  *) sed -n '2,21p' "$0" >&2; exit 64 ;;
 esac

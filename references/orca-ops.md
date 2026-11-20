@@ -5,6 +5,11 @@ CLI syntax: `orca --help` and `orca skills get orca-cli --full` (match the insta
 ## 1. Standard commands
 
 ```bash
+# Provider + account for an agent start (providers.md § 3) — group gemini (flash work) or claude (tester, hard plan)
+ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh pick <gemini|claude> --root <ROOT> [--out <provider>[:<account>[:<minutes>]]]
+#   `out: <provider> <account> <reason>` lines, then the last line:
+#   PROVIDER=agy ACCOUNT=<a> · PROVIDER=codex ACCOUNT=<a> · PROVIDER=claude ACCOUNT=subagent (no pane: SKILL.md § 5) · PROVIDER=none (exit 2)
+
 # Hand over work — ONE Bash command with run_in_background: true
 ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh send <H> "Plan approved. Execute brief <TEAM>/briefs/T-03.md, write report <TEAM>/reports/T-03.md" <AGENT_TIMEOUT_MS> <TEAM>/reports/T-03.md
 #   RESULT=idle (exit 0) · blocked:<reason> (3) · timeout (4) · not-started (5) · provider:quota|capacity (6) · error (1), then PANE=<H>
@@ -51,7 +56,7 @@ When the background command exits:
 
 - `RESULT=blocked:agent_prompt_blocked`: Orca saw a dialog or notice and did not submit the prompt. Read the screen (`--screen`, and `--limit 60` when the pane is too small to show it all). A permission / trust dialog → answer it (§ 5) with `--text` and `--enter` as two commands, then hand over again. The prompt text already sits in the agent's input box (seen with agy right after the trust dialog) → do NOT send it again: press bare Enter once, confirm on screen that the turn started, then run in the background `orca terminal wait --terminal <H> --for tui-idle --timeout-ms <AGENT_TIMEOUT_MS> --json`.
 - A `send` error or a lost reply midway: NEVER resend blindly — repeat the same command with `--retry-request <requestId>` from the receipt; no id → read the screen first.
-- `blocked:agent-trust-workspace`: the folder-trust dialog → apply § 5. agy and codex preselect "Yes" → bare Enter. claude preselects "No, exit" → send `$'\e[B'`, read the screen again to see the cursor on "Yes", then bare Enter. Then `orca terminal wait … --for tui-idle --timeout-ms 60000`.
+- `blocked:agent-trust-workspace`: the folder-trust dialog → apply § 5. agy and codex preselect "Yes" → bare Enter. Then `orca terminal wait … --for tui-idle --timeout-ms 60000`.
 - `blocked:agent-sign-in-prompt` at start: usually passes in seconds (the agent signs in with the account from `eval`). `wait` once more; still there → read the screen; a real login is needed → ask the user.
 - `blocked:agent-update-prompt` (codex "Update available", default "Update now"): do NOT press Enter. Send the number of "Skip" (`--text "2"`), read the screen again. Updating a CLI is the user's job.
 - `blocked:agent-hooks-review-prompt` (codex "Hooks need review"): trusting a hook is the user's decision → ask, leave the state as is.
@@ -61,7 +66,7 @@ When the background command exits:
 - You are prompted "The last turn ended on an API error" (the watchdog of SKILL.md § 0.3): read the ledger, `board.md` and `team.env` again, check each `## Background` row against the tasks still running, continue at `next:`.
 - `terminal_handle_stale` or a command failing midway: usually the Orca app quit or restarted (panes survive through the terminal daemon, but a handle may be replaced and a pane may come back `orphaned`, i.e. alive with no visible tab). `orca status --json`; `runtime.state: not_running` → `orca open --json`; then `pane.sh find <Key>` for each open pane: `STATE=live` → use the printed handle (update the Panes table when it changed) and run the wait again in the background (no new `send`); `STATE=orphaned` (`find` already tried to mount the tab) → the pane still answers through its handle but nothing can be split from it: a brief still running in it (`## Background`) → keep it, run the wait again and ask the user to bring the run's tab on screen; idle → `orca terminal close --terminal <HANDLE>`, then open a new pane (the "agent died" bullet below); `STATE=lost` → the pane is gone, open a new one. Never send to both an old and a replacement handle.
 - The Orca app quits repeatedly while a worker runs, or a worker sits on "Running command…" with no child process (`pgrep -P <agent pid>` empty). Stop handing out new work, tell the user; suggest moving that role to another provider or running the run with `subagents`.
-- The agent died, the pane is at a shell prompt: send the start command into that pane again — `orca terminal send --terminal <H> --text 'eval "$(<tool> env <acct>)" && command <cli> <flags>' --enter --json` (provider + model + account from the Panes table), wait for idle. The pane is gone → open a new split in the run's tab per SKILL.md § 0.4 (never a new tab), update the Panes table. Send `<TEAM>/worker.md` + the current brief again and note it on the board (the new agent remembers nothing).
+- The agent died, the pane is at a shell prompt: run `pane.sh pick <group> --root <ROOT>` first (providers.md § 3). agy / codex answer → send the start command into that pane again — `orca terminal send --terminal <H> --text 'eval "$(<tool> env <acct>)" && command <cli> <flags>' --enter --json` (provider + account from `pick`, model by tier), relabel when it changed, wait for idle; `PROVIDER=claude` → close the pane (§ 6 step 2) and hand the brief to a subagent (SKILL.md § 5). The pane is gone → open a new split in the run's tab per SKILL.md § 0.4 (never a new tab), update the Panes table. Send `<TEAM>/worker.md` + the current brief again and note it on the board (the new agent remembers nothing).
 - The start command reports a flag error (e.g. codex `--ask-for-approval … cannot be used with …`): it ran through a shell alias. Always call `command <cli>`.
 - Tester `NEED_INPUT` for a missing test account → ask the user, write `<ROOT>/.howl/tester/.env` with mode `0600`, add it to `.gitignore`, hand over again; a failed login / OTP / 2FA / captcha → ask the user to log in by hand in the tester's Orca browser tab (driver `orca`) or in the Playwright Chrome window (driver `playwright`).
 - A worker says it lacks the skill named in the brief: the skill is not installed for that provider (providers.md § 4) → hand over "Read <the brief's file: path> and follow it"; give the user the install command (skills load at start, so the agent must be restarted after installing).
@@ -70,7 +75,7 @@ When the background command exits:
 
 ## 4. Plan gate (file-based)
 
-Workers start with bypassed permissions. Never switch on a provider's plan mode (it differs between agy, codex and claude and costs tool calls): the gate is the plan file + `worker.md`. Which briefs plan first: SKILL.md § 6 principle 4 (prompt "plan ONLY" → plan file → you approve → "Plan approved. Execute"); every other brief runs at once and the diff check of § 4.5 is its gate.
+Workers start with bypassed permissions. Never switch on a provider's plan mode (it differs between agy and codex and costs tool calls): the gate is the plan file + `worker.md`. Which briefs plan first: SKILL.md § 6 principle 4 (prompt "plan ONLY" → plan file → you approve → "Plan approved. Execute"); every other brief runs at once and the diff check of § 4.5 is its gate.
 
 ### 4.2 Planning
 Prompt per SKILL.md § 0.4. The worker writes the plan to the brief's plan file (`T-nn`: `<ROOT>/.howl/dev/plans/<slug>-t<n>.md`; others `<TEAM>/plans/<ID>.md`; template in `<TEAM>/worker.md`), last line `STATUS: PLAN_READY`, then stops. `worker.md` forbids editing any other file before approval; the diff check of § 4.5 catches a violation.
@@ -85,12 +90,15 @@ A plan touching the "MUST ask the user" list of § 5 → ask the user.
 
 ### 4.4 Approve / send back
 - **Approve**: prompt "Plan approved. Execute brief <TEAM>/briefs/<ID>.md, write report <TEAM>/reports/<ID>.md".
-- **Approve a hard task** (planned on the tier `hard` model, coded on the tier `medium` model of the same provider):
-  1. Quit the agent (`orca terminal send --terminal <H> --text "/exit" --enter --json`, or repeat `--interrupt` when needed); `orca terminal read --terminal <H> --screen --json` until the shell prompt shows.
-  2. `orca terminal send --terminal <H> --text 'command <cli> <providers.md § 2 flags with the tier medium model>' --enter --json`, then `orca terminal wait --terminal <H> --for tui-idle --timeout-ms 90000 --json` (same pane, the account stays in the pane's environment).
-  3. `orca terminal set-pane-title --terminal <H> --title "<name> - <provider> <medium model> - <acct>" --json`, update Model in the Panes table.
-  4. Prompt "Read <TEAM>/worker.md and the approved plan <the brief's plan file>, execute brief <TEAM>/briefs/<ID>.md, write report <TEAM>/reports/<ID>.md".
-- **Send back**: a one-line comment as the prompt (long → append it to the brief and point there). At most `MAX_PLAN_ROUNDS` rounds, then ask the user.
+- **Approve a hard task** (planned on the tier `hard` model, coded on the tier `medium` model), by where it was planned:
+  - **agy pane**:
+    1. Quit the agent (`orca terminal send --terminal <H> --text "/exit" --enter --json`, or repeat `--interrupt` when needed); `orca terminal read --terminal <H> --screen --json` until the shell prompt shows.
+    2. `pane.sh pick gemini --root <ROOT>`: the same account → `orca terminal send --terminal <H> --text 'command agy <providers.md § 2 flags with the tier medium model>' --enter --json` (the account stays in the pane's environment); another agy or codex account → the same send with `eval "$(<tool> env <acct>)" && command <cli> <flags>`; then `orca terminal wait --terminal <H> --for tui-idle --timeout-ms 90000 --json`. `PROVIDER=claude` → close the pane (§ 6 step 2) and hand the prompt of step 4 below to a subagent (SKILL.md § 5).
+    3. `orca terminal set-pane-title --terminal <H> --title "<name> - <provider> <medium model> - <acct>" --json`, update Provider / Model / Account in the Panes table.
+    4. Prompt "Read <TEAM>/worker.md and the approved plan <the brief's plan file>, execute brief <TEAM>/briefs/<ID>.md, write report <TEAM>/reports/<ID>.md".
+  - **codex pane**: `models.codex.hard` equals `models.codex.medium` (the default) → the plain **Approve** prompt; they differ → the agy steps with `command codex`.
+  - **claude subagent**: `SendMessage` to that agent with the plain **Approve** prompt.
+- **Send back**: a one-line comment as the prompt (a claude subagent: through `SendMessage`; long → append it to the brief and point there). At most `MAX_PLAN_ROUNDS` rounds, then ask the user.
 - Record every approval / send-back under `## Approvals` of `board.md` (brief, round, result). Deciding for the user past `MAX_PLAN_ROUNDS` → add a `Ruling:` to the pm-orchestrate ledger.
 
 ### 4.5 After DONE
@@ -117,7 +125,7 @@ You MUST ask the user before approving anything under the four stop reasons of `
 - **End of run** (automatic, after the last side-branch merge of step 4 is green; a failed merge → no cleanup): the whole section, then stop the watchdog's background task. Use the real values from `<TEAM>/team.env` and `board.md`:
 
 1. `git -C <wt> status --short` for each `<ROOT>/.howl/.wt/<slug>-dev-k` and `<ROOT>/.howl/.wt/<slug>-devops`. Uncommitted changes → tell the user, skip that worktree.
-2. Panes still marked `open` in the Panes table → close exactly those, touch no other pane (closing a pane ends the agent inside), mark them `closed`:
+2. Panes still marked `open` in the Panes table → close exactly those, touch no other pane (closing a pane ends the agent inside), mark them `closed` (an `agent:<name>` row is a returned subagent: nothing to close, just mark it):
    ```bash
    orca terminal close --terminal <H> --json
    ```

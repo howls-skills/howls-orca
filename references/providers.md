@@ -1,58 +1,57 @@
-# Providers: agy · codex · claude
+# Providers: agy · codex panes, claude subagents
 
-The root pane (PM and BA) runs claude; worker panes (Dev, Tester, DevOps) run any provider. Every worker role and task shares one provider order (agy > codex > claude) read from `<ROOT>/.howl/orca.yaml`; this file covers starting an agent, choosing an account, reading quota, and where each provider loads skills from.
+The root pane (PM and BA) runs claude. Worker panes (Dev, Tester, DevOps) run agy or codex only; claude never gets a pane: when agy and codex are out of quota for the work, the same brief goes to a claude subagent of the root pane (the `Agent` tool, [SKILL.md](../SKILL.md) § 5). Every worker role and task shares one order (agy > codex > claude) read from `<ROOT>/.howl/orca.yaml`; this file covers picking provider + account, starting an agent, reading quota, and where each provider loads skills from.
 
 ## 1. Config `<ROOT>/.howl/orca.yaml` (git-tracked)
 
 Phase 0 creates it with the defaults below when missing and tells the user in one line; the user edits it per project.
 
 ```yaml
-fallback: [agy, codex, claude]      # every role, every task: the first provider with quota; move on only when EVERY account of the current one is exhausted
-accounts:                           # account priority; auto = `hag list` / `hcx list` / `hcc list`
+fallback: [agy, codex, claude]      # every role, every task: agy panes, then codex panes, then claude subagents; move on only when EVERY account of the current one is out of quota
+accounts:                           # account priority; auto = the order of `hag list` / `hcx list`
   agy: auto
   codex: auto
-  claude: auto
-models:                             # tier → model; hard = the model that plans hard tasks (a list = the order to try); hard tasks are coded on medium; tester = the tester role's model
-  agy:    { easy: auto-flash, medium: auto-flash, hard: [auto-opus, auto-sonnet, auto-flash], tester: auto-sonnet }
+models:                             # tier → model; hard = the model that plans hard tasks (a list = the order to try on a capacity error); hard tasks are coded on medium; tester = the tester role's model
+  agy:    { easy: auto-flash, medium: auto-flash, hard: [auto-opus, auto-sonnet], tester: auto-sonnet }
   codex:  { easy: auto, medium: auto, hard: auto, tester: auto }
-  claude: { easy: sonnet, medium: sonnet, hard: opus, tester: sonnet }
+# claude has no account or model here: it runs as a subagent of the root pane, model per the tier table of pm-orchestrate references/delegation.md
 ```
 
 - `tester` missing from a provider's map (a file older than this key) → the value above for that provider, never `easy`: a flash tester marks cases Pass without checking them.
-
 - agy: `auto-flash` = the highest-version `gemini-*-flash-high`; `auto-opus` / `auto-sonnet` = the highest-version opus / sonnet in `agy models` (block 0.2 of SKILL.md).
 - `auto` (codex): pass no `-m`, codex uses its default model.
+- An older file's `accounts.claude` and `models.claude` are ignored, and so is `auto-flash` inside `models.agy.hard` (a hard task is never planned on flash); block 0.2 prints a WARNING for each.
 
 ## 2. Provider table
 
-| | agy | codex | claude |
-|---|---|---|---|
-| Command in `--cmd` (after the account `eval`) | `command agy` | `command codex` | `command claude` |
-| Flags | `--model <m> --dangerously-skip-permissions --add-dir <dir>` | `[-m <m>] --dangerously-bypass-approvals-and-sandbox` | `--model <m> --dangerously-skip-permissions --add-dir <dir>` |
-| Account (start of `--cmd`) | `eval "$(hag env <acct>)"` | `eval "$(hcx env <acct>)"` | `eval "$(hcc env <acct>)"` |
-| Quota | `hag quota` — % **left** (5h, weekly), per model group | `hcx quota` — % **used** (5h, 7d) | `hcc quota` — % **used** (5h, 7d) |
-| Has quota when | > 0% left in both 5h and weekly for the group needed | < 100% used in both 5h and 7d | < 100% used in both 5h and 7d |
-| Global skills | `~/.gemini/config/skills.json` → `~/.agents/skills` (§ 4) | `~/.agents/skills` (read directly) | `~/.claude/skills` (or the howls plugins) |
-| Project skills | `<repo>/.agents/skills` | `<repo>/.agents/skills` | `<repo>/.claude/skills` |
+| | agy | codex |
+|---|---|---|
+| Command in `--cmd` (after the account `eval`) | `command agy` | `command codex` |
+| Flags | `--model <m> --dangerously-skip-permissions --add-dir <dir>` | `[-m <m>] --dangerously-bypass-approvals-and-sandbox` |
+| Account (start of `--cmd`) | `eval "$(hag env <acct>)"` | `eval "$(hcx env <acct>)"` |
+| Quota (read by `pane.sh pick`) | `hag quota <acct>` — % **left** per window, per model group | `hcx quota <acct>` — % **used** per window |
+| Out of quota when | a window of the group needed shows 0% left, or the tool prints an error | a window shows ≥ 100% used, or the tool prints an error |
+| Global skills | `~/.gemini/config/skills.json` → `~/.agents/skills` (§ 4) | `~/.agents/skills` (read directly) |
+| Project skills | `<repo>/.agents/skills` | `<repo>/.agents/skills` |
 
-agy quota groups: flash → "Gemini Models"; opus, sonnet → "Claude and GPT models" (one shared group). A group `hag quota` does not print counts as having quota.
+agy model groups: `gemini` = flash ("Gemini models"); `claude` = opus and sonnet ("Claude and GPT models", one shared group). `hag quota` prints a model group only while it has usage in the current window; a group it does not print counts as available, so a pane can still stop on a quota error: that is what `pick --out` is for (§ 3). claude (the root pane and its subagents) loads skills from `~/.claude/skills` or the howls plugins, project skills from `<repo>/.claude/skills`.
 
-## 3. Choosing provider + account + model for a pane
+## 3. Choosing provider + account + model
 
-Check quota (table § 2) before opening each pane. Switch account with `eval "$(hag|hcx|hcc env <acct>)"`.
+Quota decides, never you: before every agent start (a new pane, a restart, a model switch, an account switch) run `ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh pick <gemini|claude> --root <ROOT>` and use the provider + account of its last line. `pane.sh open --pick <group>` runs the same check again and refuses any other account.
 
-1. Provider = the first element of `fallback` with at least one account that has quota for the model needed. Default agy > codex > claude, for every role and task.
-2. Account = the first account in `accounts.<provider>` with quota (table § 2) for the model group needed.
-3. agy, planning a `hard` task — walk the list `models.agy.hard`: `auto-opus`, then `auto-sonnet`, on any agy account with quota in the group "Claude and GPT models" (try every account before lowering the model). The group is exhausted on every agy account → `auto-flash`, still agy, no provider switch. Record the downgrade under `## Decisions`.
-4. Role `tester`, every brief: `models.<provider>.tester`. agy: any account with quota in that model's group; the group exhausted on every agy account → the next provider (step 6), never a lower model.
-5. agy, tiers `easy` / `medium` and coding a `hard` task: `auto-flash`; never spend opus / sonnet quota.
-6. Switch provider ONLY when every account of the current provider is out of quota for the work, or on a capacity error (below): agy exhausted → codex; codex exhausted → claude; use the same tier's model (or `tester`) of the new provider.
-7. Every provider exhausted → stop handing out new work, tell the user the earliest reset time.
-8. Record provider + account + model in the Panes table; every switch (reason, from → to) under `## Decisions` of `board.md`.
+`pick` walks `fallback` in order and, inside a provider, `accounts.<provider>` in order (`auto` = the order of `hag list` / `hcx list`); it moves to the next provider only when EVERY account of the current one is out, and skips a provider without its CLI or account tool. Output: `out: <provider> <account> <reason>` lines, then one last line `PROVIDER=agy ACCOUNT=<a>` | `PROVIDER=codex ACCOUNT=<a>` | `PROVIDER=claude ACCOUNT=subagent` | `PROVIDER=none` (exit 2).
 
-Capacity error (`RESULT=provider:capacity`, or the screen says `503`, `No capacity`, `Model unavailable` or `overloaded`): the model is down for every account while the quota tool still shows quota. Read the screen once to confirm the last lines are the provider's own error, not the worker's output. Then never let the pane run a second timeout and never ask the user: quit the agent, take the next model of the tier's list, else the next provider of `fallback`, start it in the same pane and hand over as below (work already in the worktree stays). Record the switch under `## Decisions` and as a `Ruling:`.
+1. Group of the work: `claude` (agy opus / sonnet) for a `tester-k` pane and for planning a `hard` task; `gemini` (agy flash) for everything else (tiers `easy` / `medium`, coding a `hard` task, `devops`).
+2. `PROVIDER=agy|codex` → a pane on that account, model `models.<provider>.<tier>` (a `tester-k` pane: `models.<provider>.tester`; agy planning a `hard` task: the first model of `models.agy.hard`).
+3. `PROVIDER=claude ACCOUNT=subagent` → no pane: the brief goes to a claude subagent (SKILL.md § 5).
+4. `PROVIDER=none` → stop handing out new work, tell the user the reset times shown in the `out:` lines.
+5. Never skip ahead by hand and never lower the model to stay on a provider.
+6. Record provider + account + model in the Panes table; every switch (reason, from → to, the `out:` lines) under `## Decisions` of `board.md`.
 
-Quota runs out midway (`RESULT=provider:quota`, or the wait returns, the output file has no `STATUS:` and the screen says quota / rate limit / usage limit / resource exhausted): read the screen to confirm → quit the agent to the shell → choose again per steps 1–6 → send into the same pane `eval "$(<tool> env <new acct>)" && command <cli> <flags>` (orca-ops.md § 3), relabel with `terminal set-pane-title` → hand over "Read <TEAM>/worker.md, brief <file>[, approved plan <file>], continue from the current worktree state". Never reset the worktree.
+Quota runs out midway (`RESULT=provider:quota`, or the wait returns, the output file has no `STATUS:` and the screen says quota / rate limit / usage limit / resource exhausted): read the screen to confirm → quit the agent to the shell (orca-ops.md § 4.4, step 1 of the agy pane) → `pane.sh pick <group> --root <ROOT> --out <provider>:<account>[:<minutes until the reset the screen shows>]` (marks that account out for the group, default 60 minutes, in `~/.howl/quota/`, then picks again) → agy / codex answer: send into the same pane `eval "$(<tool> env <acct>)" && command <cli> <flags>` (orca-ops.md § 3), relabel with `terminal set-pane-title`, hand over "Read <TEAM>/worker.md, brief <file>[, approved plan <file>], continue from the current worktree state"; claude answer: close the pane (orca-ops.md § 6 step 2) and hand the same sentence to a subagent. Never reset the worktree.
+
+Capacity error (`RESULT=provider:capacity`, or the screen says `503`, `No capacity`, `Model unavailable` or `overloaded`): the model is down for every account while the quota tool still shows quota. Read the screen once to confirm the last lines are the provider's own error, not the worker's output. Then never let the pane run a second timeout and never ask the user: quit the agent, take the next model of the tier's list (agy `hard`: `auto-opus` → `auto-sonnet`), start it in the same pane and hand over as above (work already in the worktree stays); no model left → `pane.sh pick <group> --root <ROOT> --out <provider>` and continue as in the quota paragraph. Record the switch under `## Decisions` and as a `Ruling:`.
 
 ## 4. Skills: install once, every provider loads them
 
@@ -64,14 +63,14 @@ bash install.sh --main agy --workers codex,claude --scope project   # <repo>/.ag
 bash install.sh --status                                            # what is installed, duplicates, drift
 ```
 
-- agy reads the folders listed in `~/.gemini/config/skills.json` (`install.sh` adds `~/.agents/skills`); `~/.gemini/config` is shared by every `hag` account, `~/.claude/skills` through `hcc`, `~/.agents/skills` by codex through `hcx`.
+- agy reads the folders listed in `~/.gemini/config/skills.json` (`install.sh` adds `~/.agents/skills`); `~/.gemini/config` is shared by every `hag` account, `~/.agents/skills` by codex through `hcx`; claude subagents read `~/.claude/skills` like the root pane.
 - Claude may instead use the howls plugins from the marketplace; never both, or every skill is listed twice.
 - Project skills made by `pm-evolve` (`<core>-x-*`, `<role>-x-*`): real copy in `<repo>/.agents/skills/<name>/` + symlink `<repo>/.claude/skills/<name>` → every provider loads them. Worktree `<ROOT>/.howl/.wt/<slug>-dev-k` checks out both folders.
-- Every pane sees the whole howls-team set (no per-role filter): the brief names the role's skill, `worker.md` forbids the others.
+- Every pane and subagent sees the whole howls-team set (no per-role filter): the brief names the role's skill, `worker.md` forbids the others.
 - Skills load when an agent starts: after installing, restart the agent in the pane.
 
 ## 5. The pane's shell and accounts
 
-`--cmd` runs in the user's interactive shell (zsh), so the user's aliases and functions apply: `claude`, `codex`, `agy` may be wrapped (extra flags, a forced account). Always call `command <cli>` to run the real binary with the flags of § 2 and the account just set by `eval`.
+`--cmd` runs in the user's interactive shell (zsh), so the user's aliases and functions apply: `codex`, `agy` may be wrapped (extra flags, a forced account). Always call `command <cli>` to run the real binary with the flags of § 2 and the account just set by `eval`.
 
-Accounts are chosen per pane with `hag` / `hcx` / `hcc` only. Never use `orca account select`: it selects per host (it changes the user's own default for every later launch), not per pane, and does not rotate on exhausted quota.
+Accounts are chosen per pane with `hag` / `hcx` only. Never use `orca account select`: it selects per host (it changes the user's own default for every later launch), not per pane, and does not rotate on exhausted quota.

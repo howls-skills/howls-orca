@@ -2,6 +2,37 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.8.0] - 2026-11-20
+
+Sửa theo các lỗi gặp ở run ngày 19–20/11: mở pane không kiểm quota, mở pane claude, mở Chrome ngoài khi đang ở trong Orca. Kiểm trên Orca 1.4.258: `pane.sh --self-check` qua (28 filter); `pick` chạy với quota thật của hai account agy và một account codex; một vòng thật trong repo nháp: `open --pick gemini` mở pane agy, giao brief, nhận `STATUS: DONE`, đóng pane; `open --pick claude` (nhóm Claude/GPT của agy và codex đều hết quota) trả exit 7 và không mở pane, cùng brief đó chạy bằng subagent `sonnet` ra `STATUS: DONE`. JSON của Orca không đổi nên các fixture `.json` giữ nguyên; thêm sáu fixture `quota-*.txt` (output thật của `hag quota` / `hcx quota`, đã ẩn email).
+
+### Added
+
+- `pane.sh pick <gemini|claude> [--root <ROOT>] [--out <provider>[:<account>[:<phút>]]]...`: đọc quota (`hag quota` / `hcx quota`) theo nhóm model cần dùng, đi theo `fallback` và `accounts` của `.howl/orca.yaml`, in các dòng `out: …` rồi một dòng cuối `PROVIDER=agy|codex ACCOUNT=<a>`, `PROVIDER=claude ACCOUNT=subagent` hoặc `PROVIDER=none` (exit 2). Provider thiếu CLI hoặc tool account bị bỏ qua.
+- Đánh dấu hết quota: `pick --out` ghi account (hoặc mọi account của provider) là hết quota cho nhóm đó trong N phút (mặc định 60) ở `~/.howl/quota/`, dùng khi pane dừng vì lỗi quota mà `hag quota` chưa in nhóm đó.
+- Placeholder `{{ORCA}}` (đường dẫn CLI `orca` của run) và `{{REPO}}` (tên repo, dùng cho profile `howl-<repo>`) trong `worker.md`.
+- `worker.md` có dòng trang web cho mọi vai: mở trong tab riêng của trình duyệt nhúng Orca (`tab create --profile`, giữ `browserPageId`, truyền `--page`), profile ghi ở dòng `Browser:` của brief, không có thì profile `howl-<repo>` (chưa có thì tạo một lần), không bao giờ `default`; cấm Playwright (trừ `Browser: playwright`), chrome-devtools / MCP trình duyệt khác, `open <url>`; trình duyệt Orca lỗi thì không đổi sang trình duyệt khác: tester dừng với `STATUS: BLOCKED — browser: …`, dev ghi vào báo cáo rồi làm tiếp bằng các bằng chứng khác. Thêm luật Google Sheets dùng chung: chỉ lọc trong filter view riêng, không đổi filter / sort chung.
+- Nguyên tắc 10 của SKILL.md: luật trình duyệt và sheet dùng chung áp cho cả pane gốc.
+
+### Changed
+
+- **BREAKING:** `pane.sh open` của pane agent phải có `--pick <gemini|claude>`; thiếu `--pick` thì dừng. `open` kiểm quota lại, từ chối `--cmd` khởi động provider / account khác, thêm `PROVIDER=… ACCOUNT=…` vào dòng kết quả; khi quota trả claude thì không mở pane, in `PANE=none PROVIDER=claude ACCOUNT=subagent` và exit 7. Pane `--no-wait` (như `app - local`) không cần `--pick`.
+- **BREAKING:** claude không còn chạy trong pane worker. Khi agy và codex đều hết quota, PM giao cùng brief cho một subagent claude của pane gốc (tool `Agent`, model theo bảng tier của `pm-orchestrate` `delegation.md`: dễ `sonnet`, vừa / khó `opus`, tester `sonnet`; không bao giờ `fable`, không bỏ trống `model`). Subagent được ghi vào bảng Panes (`agent:<name>`, account `subagent`), duyệt plan qua `SendMessage`, tính chung vào `MAX_PARALLEL_DEVS` / `MAX_PARALLEL_TESTERS`.
+- Provider + account của mọi lần khởi động agent (pane mới, khởi động lại, đổi model, đổi account) lấy từ `pane.sh pick`, không còn do PM tự đọc quota. Hết quota giữa chừng hoặc hết model khi lỗi capacity: `pick --out` rồi làm theo câu trả lời.
+- Task khó không còn được plan trên flash: bỏ bước hạ xuống `auto-flash` khi nhóm "Claude and GPT models" hết trên mọi account agy. Mặc định `models.agy.hard` thành `[auto-opus, auto-sonnet]` (danh sách giờ chỉ là thứ tự thử khi lỗi capacity).
+- Vai dev được dùng trình duyệt Orca để tái hiện lỗi lúc chạy (`dev-bugfix`); dòng `Browser:` của brief áp cả cho trường hợp này.
+
+### Removed
+
+- `accounts.claude`, `models.claude` và tool `hcc` khỏi skill. File `.howl/orca.yaml` cũ còn các khoá này, hoặc còn `auto-flash` trong `models.agy.hard`, thì khối 0.2 in `orca.yaml WARNING` và bỏ qua.
+- Hướng dẫn hộp thoại trust thư mục của claude trong `orca-ops.md` (không còn pane claude).
+
+### Fixed
+
+- PM mở pane mà không kiểm quota: giờ `pane.sh open` tự kiểm và từ chối account sai.
+- PM mở pane claude khi agy / codex hết quota: giờ là subagent.
+- Worker mở Chrome ngoài khi đang chạy trong Orca: `worker.md` cấm mọi trình duyệt ngoài trình duyệt nhúng của Orca.
+
 ## [0.7.1] - 2026-11-19
 
 ### Fixed

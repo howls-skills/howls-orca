@@ -1,0 +1,6 @@
+main user@example.com
+  Claude and GPT models
+    weekly  ░░░░░░░░░░░░░░░░░░░░    0%  reset 11-25 10:56
+    5h      ████████████████████  100%  reset 11-20 17:28
+  Gemini models
+    quota   █████████████████░░░   86%  reset 11-20 12:41

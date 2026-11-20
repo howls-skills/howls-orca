@@ -1,0 +1,2 @@
+main       user@example.com [free]
+  30d        ████████████████████ 100%  reset Sat 09:45
