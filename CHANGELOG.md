@@ -2,6 +2,19 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.9.0] - 2026-11-20
+
+Đo vì sao pane agy chạy lâu, từ cơ sở dữ liệu hội thoại của agy (53 brief của ngày 19–20/11, 2.865 lượt gọi model): model chiếm 89% thời gian chạy, lệnh và hook 11%; một brief có trung vị 33 lượt chạy nối tiếp (p90 113), mỗi lượt trung bình 12 giây; 9/53 brief vượt hạn chờ 20 phút. Orca, `pane.sh` và bước kiểm quota chiếm không đáng kể. `pane.sh` không đổi (`--self-check` qua, 28 filter) nên không chạy lại vòng thử trên Orca.
+
+Đã đo thử trên agy 1.5.13 và không đưa vào bản này:
+
+- Thêm vào `worker.md` một dòng yêu cầu gộp nhiều lệnh vào một lượt: 6 lần chạy trên hai bài thử không giảm số lượt (7–13 lượt khi không có dòng này, 11 lượt khi có).
+- Đổi tier `easy` sang bản flash `-medium` / `-low`: thời gian chờ token đầu không giảm (4,8–13,7 giây so với 7,6–10,5 giây của `-high`), nên mặc định giữ `-high`. Tổng thời gian thì ngắn hơn vì model nghĩ ít hơn, kết quả đúng như nhau: bài rà 24 mục `-high` 2,9–5,0 phút, `-medium` 2,4–2,5 phút, `-low` 1,4–2,0 phút; bài rà ba tài liệu với mã `-high` 6,5–12,5 phút, `-medium` 4,8 phút, `-low` 3,3 phút. Chưa đo trên task viết code.
+
+### Changed
+
+- PM chia brief theo thời gian làm: brief liệt kê nhiều mục độc lập (tài liệu cần rà, module cần test, lỗi ở các tệp không liên quan) được chia nhóm khoảng 10 phút, mỗi nhóm một pane chạy song song tới `MAX_PARALLEL_DEVS` / `MAX_PARALLEL_TESTERS` (dùng pane `idle` trước, mở pane mới khi mọi pane đang bận); code của một task không chia ra nhiều pane. Mốc: rà một tài liệu khoảng 150 dòng với mã mất 2–3 phút. Brief chạm `AGENT_TIMEOUT_MS` mà worker còn làm là brief quá to: brief cùng loại sau đó chia theo thời gian brief này đã chạy. Trước đây một brief rà 15 tài liệu chạy 29 phút trên một pane.
+
 ## [0.8.0] - 2026-11-20
 
 Sửa theo các lỗi gặp ở run ngày 19–20/11: mở pane không kiểm quota, mở pane claude, mở Chrome ngoài khi đang ở trong Orca. Kiểm trên Orca 1.4.258: `pane.sh --self-check` qua (28 filter); `pick` chạy với quota thật của hai account agy và một account codex; một vòng thật trong repo nháp: `open --pick gemini` mở pane agy, giao brief, nhận `STATUS: DONE`, đóng pane; `open --pick claude` (nhóm Claude/GPT của agy và codex đều hết quota) trả exit 7 và không mở pane, cùng brief đó chạy bằng subagent `sonnet` ra `STATUS: DONE`. JSON của Orca không đổi nên các fixture `.json` giữ nguyên; thêm sáu fixture `quota-*.txt` (output thật của `hag quota` / `hcx quota`, đã ẩn email).
