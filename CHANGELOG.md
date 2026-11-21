@@ -2,6 +2,19 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.10.0] - 2026-11-21
+
+Pane agy không còn mang ngữ cảnh của brief trước sang brief mới. Kiểm trên Orca 1.4.258 với agy 1.5.13: `pane.sh --self-check` qua (31 filter); 9 ca test với `orca` giả; vòng thật trên một pane agy: brief A, rồi `send --clear` brief B chạy ở hội thoại mới (lượt đầu 16.364 token ngữ cảnh, bằng một pane vừa mở), câu hỏi tiếp không `--clear` vẫn ở hội thoại của B; sau `/clear` model và thư mục `--add-dir` giữ nguyên.
+
+### Added
+
+- `pane.sh send --clear <handle> …`: trước khi gửi prompt, đưa agent của pane sang hội thoại mới (agy: `/clear`). Pane đang làm việc, đang có hộp thoại, hoặc Orca từ chối thì không gửi prompt và trả `RESULT=blocked:clear` (exit 3). Agent chưa có lệnh tương ứng (codex) thì bỏ qua bước clear và vẫn gửi prompt. Lệnh được ghi thẳng vào terminal: gửi một lệnh slash như prompt (`orca terminal send … --enter`) thì Orca chờ một lượt không bao giờ bắt đầu, và từ đó mọi lần giao việc cho pane ấy đều trả `not-started`.
+
+### Changed
+
+- Brief mới giao cho pane đang `idle` bắt đầu ở hội thoại mới (`send --clear`); trước đây pane giữ ngữ cảnh của brief trước và gửi lại toàn bộ ở mỗi lượt. PM chỉ giữ hội thoại khi worker thực sự cần: prompt nối tiếp brief pane vừa làm ("Plan approved …", plan bị trả lại, yêu cầu sửa, hỏi trạng thái), hoặc brief mới là phần nối trực tiếp của brief cuối cùng pane làm (`FIX-NN` của task pane code ở brief đó, `RETEST-NN` của lượt `RUN` pane chạy ở brief đó).
+- `worker.md`: giữa hai brief pane có thể bị clear, không còn gì của hội thoại cũ.
+
 ## [0.9.0] - 2026-11-20
 
 Đo vì sao pane agy chạy lâu, từ cơ sở dữ liệu hội thoại của agy (53 brief của ngày 19–20/11, 2.865 lượt gọi model): model chiếm 89% thời gian chạy, lệnh và hook 11%; một brief có trung vị 33 lượt chạy nối tiếp (p90 113), mỗi lượt trung bình 12 giây; 9/53 brief vượt hạn chờ 20 phút. Orca, `pane.sh` và bước kiểm quota chiếm không đáng kể. `pane.sh` không đổi (`--self-check` qua, 28 filter) nên không chạy lại vòng thử trên Orca.

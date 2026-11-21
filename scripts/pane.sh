@@ -9,8 +9,10 @@
 #   pane.sh pick   gemini|claude [--root <ROOT>] [--out <provider>[:<account>[:<minutes>]]]...
 #                  → `out: <provider> <account> <reason>` lines, then PROVIDER=agy|codex ACCOUNT=<a> (0)
 #                    | PROVIDER=claude ACCOUNT=subagent (0) | PROVIDER=none (2); --out marks an account (or all) out
-#   pane.sh send   <handle> '<prompt>' [timeout-ms] [output-file]      (run it as ONE background command)
-#                  → RESULT=idle (0) | blocked:<reason> (3) | timeout (4) | not-started (5) | error (1)
+#   pane.sh send   [--clear] <handle> '<prompt>' [timeout-ms] [output-file]      (run it as ONE background command)
+#                  --clear: first put the pane's agent on a fresh conversation (agy: /clear; an agent without one keeps its context)
+#                  → RESULT=idle (0) | blocked:<reason> (3; blocked:clear = not cleared, the prompt was NOT sent) | timeout (4)
+#                    | not-started (5) | error (1)
 #                    | provider:quota|capacity (6; only with output-file: no fresh STATUS line + provider error on screen)
 #                    followed by PANE=<handle>, so several sends can share one background command
 #   pane.sh watchdog <PM pane key> [interval-s]          (background, PM inside Orca; key = $ORCA_PANE_KEY) re-prompts a PM turn
@@ -31,6 +33,7 @@ F_HANDLE='.result.split.handle // .result.terminal.handle // ([.result? | .. | .
 F_LEAF='[.. | .leafId? // empty][0] // empty'
 F_ERR='.error.code // empty'
 F_STARTED='[.. | .stages? // empty] | flatten | index("turn_started") != null'
+F_SENT='.ok == true and .result.send.accepted == true'   # a raw write (no --enter) reached the pane
 F_WAIT='if (.result.wait.satisfied // .result.satisfied) == true then "idle"
         elif ((.result.wait.blockedReason // .result.blockedReason) // "") != "" then "blocked:" + (.result.wait.blockedReason // .result.blockedReason)
         elif (.error.code // "") == "timeout" then "timeout" else "error" end'
@@ -45,6 +48,10 @@ P_CAPACITY='\(code 503\)|No capacity available|Model unavailable|overloaded_erro
 P_QUOTA='quota|rate limit|usage limit|resource[ _]exhausted'                                                # any case
 P_API='^[^[:alnum:]]*API Error'       # the line Claude Code prints when a turn dies; not a sentence that mentions one
 W_MARK='[pm-watchdog]'                # opens every watchdog prompt, so a frame shows whether an error is newer than it
+# --- keys that put a worker's agent on a fresh conversation, by agent identity (the only place they live) -----------
+# Written raw to the PTY, never as a prompt (--enter): a slash command sent as a prompt starts no turn, and from then on
+# Orca no longer sees the turns of that pane start (every later `send` would answer not-started).
+K_CLEAR_AGY=$'\x15/clear\r'           # ctrl+u empties the input box, /clear opens a new conversation
 # --- account quota texts of `hag quota` / `hcx quota` (the only place they live) -----------------------------------
 Q_ERR='^  lỗi:'                       # an account that cannot be used
 Q_GROUP='^  [^ ]'                     # hag: a model group header; its window lines are indented 4 (a group not printed = unused)
@@ -205,8 +212,24 @@ open_pane() {
   echo "PANE=$h KEY=${key:-unknown} READY=${ready:-unknown}${pv:+ PROVIDER=$pv ACCOUNT=$acct}"
 }
 
+clear_pane() { # <handle> → 0: the agent is on a fresh conversation, or has no clear keys (context kept, said on stderr) | 1: not confirmed
+  local h=$1 who keys out
+  who=$("$ORCA" terminal list --json 2>/dev/null | jqr --arg h "$h" "$F_ROW | .agentIdentity // empty")
+  case "$who" in
+    antigravity) keys=$K_CLEAR_AGY ;;
+    *) echo "pane.sh: send --clear: no clear command known for agent '${who:-none}', context kept" >&2; return 0 ;;
+  esac
+  # never clear under a working agent or an open dialog: that would throw away the turn in progress
+  [ "$("$ORCA" terminal wait --terminal "$h" --for tui-idle --timeout-ms 1000 --json 2>&1 | jqr "$F_WAIT")" = idle ] || return 1
+  out=$("$ORCA" terminal send --terminal "$h" --text "$keys" --json 2>&1)
+  [ "$(echo "$out" | jqr "$F_SENT")" = true ] || { echo "$out" >&2; return 1; }
+  [ "$("$ORCA" terminal wait --terminal "$h" --for tui-idle --timeout-ms 15000 --json 2>&1 | jqr "$F_WAIT")" = idle ]
+}
+
 send_prompt() {
+  local clear=""; [ "${1:-}" = --clear ] && { clear=1; shift; }
   local h=${1:?handle} prompt=${2:?prompt} timeout=${3:-1200000} file=${4:-} out res mark pe
+  if [ -n "$clear" ] && ! clear_pane "$h"; then echo "RESULT=blocked:clear PANE=$h"; return 3; fi
   mark=$(mktemp)   # a STATUS line only counts when the output file was written after this hand-over
   trap "rm -f '$mark'" EXIT   # also when the PM stops a stuck wait
   out=$("$ORCA" terminal send --terminal "$h" --text "$prompt" --enter --wait-submit 10 --json 2>&1)
@@ -273,6 +296,9 @@ self_check() {
   t retry-leaf     split-timeout.json leaf_9       "$F_LEAF"
   t send-started   send.json          true         "$F_STARTED"
   t send-accepted  send-accepted.json false        "$F_STARTED"
+  t clear-agent    list.json          antigravity  --arg h term_b "$F_ROW | .agentIdentity // empty"
+  t clear-sent     send-clear.json    true         "$F_SENT"
+  t clear-refused  wait-timeout.json  false        "$F_SENT"
   t wait-idle      wait-idle.json     idle         "$F_WAIT"
   t wait-blocked   wait-blocked.json  "blocked:agent-trust-workspace" "$F_WAIT"
   t wait-timeout   wait-timeout.json  timeout      "$F_WAIT"
@@ -328,5 +354,5 @@ case "${1:-}" in
   find) shift; find_pane "$@" ;;
   anchor) shift; anchor_pane "$@" ;;
   --self-check) self_check ;;
-  *) sed -n '2,21p' "$0" >&2; exit 64 ;;
+  *) sed -n '2,23p' "$0" >&2; exit 64 ;;
 esac

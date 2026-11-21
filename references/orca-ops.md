@@ -13,6 +13,11 @@ ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh pick <gemini|claude> --root <ROOT> 
 # Hand over work — ONE Bash command with run_in_background: true
 ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh send <H> "Plan approved. Execute brief <TEAM>/briefs/T-03.md, write report <TEAM>/reports/T-03.md" <AGENT_TIMEOUT_MS> <TEAM>/reports/T-03.md
 #   RESULT=idle (exit 0) · blocked:<reason> (3) · timeout (4) · not-started (5) · provider:quota|capacity (6) · error (1), then PANE=<H>
+# A new brief to a pane that worked on another one before: --clear starts it on a fresh conversation (SKILL.md § 5 Lifecycle)
+ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh send --clear <H> "Read <TEAM>/worker.md, then execute brief <TEAM>/briefs/T-04.md" <AGENT_TIMEOUT_MS> <TEAM>/reports/T-04.md
+#   RESULT=blocked:clear (exit 3): the pane was not cleared and the prompt was NOT sent (§ 3)
+#   Never type `/clear` or another slash command into a worker yourself with `orca terminal send … --enter`: Orca takes it for a
+#   prompt that starts no turn, and from then on answers not-started for every hand-over to that pane
 # Results handled together (SKILL.md § 6 principle 3) — still ONE background command, one RESULT line per pane
 export ORCA=<ORCA>; bash "<SKILL_DIR>/scripts/pane.sh" send <H1> "<prompt>" <ms> <file1> & bash "<SKILL_DIR>/scripts/pane.sh" send <H2> "<prompt>" <ms> <file2> & wait
 #   `wait` exits 0 whatever the panes returned: read the RESULT lines, not the exit code
@@ -55,6 +60,7 @@ When the background command exits:
 ## 3. Incidents
 
 - `RESULT=blocked:agent_prompt_blocked`: Orca saw a dialog or notice and did not submit the prompt. Read the screen (`--screen`, and `--limit 60` when the pane is too small to show it all). A permission / trust dialog → answer it (§ 5) with `--text` and `--enter` as two commands, then hand over again. The prompt text already sits in the agent's input box (seen with agy right after the trust dialog) → do NOT send it again: press bare Enter once, confirm on screen that the turn started, then run in the background `orca terminal wait --terminal <H> --for tui-idle --timeout-ms <AGENT_TIMEOUT_MS> --json`.
+- `RESULT=blocked:clear`: `send --clear` could not put the agent on a fresh conversation (the pane was still working, showed a dialog, or Orca refused the keys) and did NOT send the prompt. Read the screen: still working → that brief is not finished, wait for it (§ 2); a dialog → answer it (§ 5). Then hand over again with `send --clear`.
 - A `send` error or a lost reply midway: NEVER resend blindly — repeat the same command with `--retry-request <requestId>` from the receipt; no id → read the screen first.
 - `blocked:agent-trust-workspace`: the folder-trust dialog → apply § 5. agy and codex preselect "Yes" → bare Enter. Then `orca terminal wait … --for tui-idle --timeout-ms 60000`.
 - `blocked:agent-sign-in-prompt` at start: usually passes in seconds (the agent signs in with the account from `eval`). `wait` once more; still there → read the screen; a real login is needed → ask the user.

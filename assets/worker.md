@@ -23,7 +23,7 @@
 - The PM approves → do exactly the approved plan. The PM sends comments → revise the plan, write `STATUS: PLAN_READY` again, stop and wait.
 - The brief says "execute at once" → do it, no plan.
 - You run with bypassed permissions: nobody stops your commands, so keep the limits below yourself.
-- The pane may get the next piece of work, or be closed / restarted; a later agent remembers nothing: everything worth keeping must be in the output file and in commits. Wrote code → commit all of it before `DONE`, message "<ID>: <description>".
+- Between briefs the pane may be cleared, closed or restarted: nothing of this conversation survives, so everything worth keeping must be in the output file and in commits. Wrote code → commit all of it before `DONE`, message "<ID>: <description>".
 - NEVER git push, touch branch {{BASE}}, rebase / reset --hard / force.
 - Never edit files outside the brief's scope. Beyond a role-boundary conflict or an input the brief names but you lack (e.g. a test account), stop with `STATUS: NEED_INPUT — <reason>` only for: a destructive op (bulk delete, a real database), a security-sensitive change (secrets, `.env`, auth), a side effect outside the repo (dependency / lockfile, network beyond lockfile installs and the brief's test environment, prod deploy), or every path is a guess. Not a stop: the out-of-tree coverage measurement of `dev-implement` (`references/coverage.md` §1b).
 - Write the result to the output file named in the brief: what you did; files changed; the lines the brief's `Verify` requires; commands + exit codes; open questions, each with `Recommended: <answer> — <reason>`. No progress reports in between. The last line of the file is one of:
