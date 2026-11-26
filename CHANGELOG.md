@@ -2,6 +2,17 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [2.0.0] - 2026-11-26
+
+### Changed
+
+- **BREAKING:** model mặc định agy: dễ / vừa / tester `auto-hydrogen` (hiện `gemini-4-hydrogen-high`, trước là Gemini Flash / `auto-sonnet` cho tester); khó `[auto-carbon, auto-neon]` (trước Opus → Sonnet). Pane tester và task khó giờ dùng quota nhóm Gemini; nhóm quota theo model của pane.
+- **BREAKING:** alias agy theo họ model: `auto-<họ>` = `gemini-<version>-<họ>-high` mới nhất (`auto-hydrogen`, `auto-carbon`, `auto-neon`, `auto-argon`, `auto-flash`); bỏ `auto-gemini`. Phase 0 in model của từng alias trong `orca.yaml`, báo alias không resolve được.
+
+### Added
+
+- Quy tắc: agy chỉ chạy trong pane Orca, brief gõ vào ô chat qua `pane.sh send`; cấm chạy agy headless (`--print`, `-p`, stdin).
+
 ## [1.0.0] - 2026-11-26
 
 Bản gọn hấp thu ý tưởng của [delegate-skills](https://github.com/amElnagdy/delegate-skills): Claude chỉ lên plan, viết tài liệu, giao việc và tự kiểm kết quả; agy, codex, muse thực thi. SKILL.md + references + worker.md từ 11.357 xuống khoảng 6.300 từ. Kiểm trên Orca 1.4.269, codex-cli 0.167.2, Muse Code 1.4.25: `pane.sh --self-check` qua (47 filter); pane codex và agy: `send`, `send --clear`, `send` đều `RESULT=idle`; `exec muse` thật trả `RESULT=provider:quota` (account đang 402).

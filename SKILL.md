@@ -3,7 +3,7 @@ name: pm-orca
 description: 'PM role on Orca: Claude plans and writes the documents in plan mode (one gate: approving the plan), then agy / codex worker panes of one Orca tab and headless muse runs execute the tasks (claude subagents when all three are out of quota); Claude re-verifies every result and merges it. Also serves as the execution channel when pm-orchestrate chooses `executor: pm-orca`. Use for "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev". Requires the Orca app, the `orca` CLI and a claude root pane. Not for: Orca''s own `orchestration` skill.'
 argument-hint: <feature to build>
 metadata:
-  version: "1.0.0"
+  version: "2.0.0"
 ---
 
 # pm-orca
@@ -76,7 +76,7 @@ Provider order, accounts, models by tier: `<ROOT>/.howl/orca.yaml` ([providers.m
 7. **Carry decided constraints forward.** A fact settled in an earlier task or by the user goes to `## Decisions` and is restated in every later brief it touches.
 8. `board.md` is your memory: update every table in ONE tool call after each event. Lost context → read `board.md`, `plan.md`, `team.env`.
 9. Never wait on side work: review, test and deploy run in parallel. Shell variables do not survive between Bash calls: literal values from `team.env`.
-10. Role boundary: a brief assigns only its role's work; a tester never gets a source path.
+10. Role boundary: a brief assigns only its role's work; a tester never gets a source path. agy only in a pane: open the agy CLI and type the brief into its chat box (`pane.sh send`); never run agy headless (providers.md § 2).
 11. Interrupt the user only for the plan gate, `NEED_INPUT`, scope changes, dialogs on the ask list (orca-ops.md § 3), escalations. Progress: 1–3 lines per wave and per batch round. "handoff" / "pause" from the user = update `board.md` and stop; never move the PM role to another agent.
 
 ## Phase 0 — Setup
@@ -106,12 +106,12 @@ RID=$("$ORCA" repo list --json | jq -r --arg p "$ROOT" '.result.repos[]|select(.
 cat "$CFG"
 grep -q 'muse' "$CFG" || echo "orca.yaml WARNING: no muse entry: add muse to fallback, accounts, models (providers.md § 1)"
 ! grep -qE '^  claude:' "$CFG" || echo "orca.yaml WARNING: accounts.claude / models.claude are ignored (providers.md § 6)"
-! grep -qE 'hard:.*auto-(flash|gemini)' "$CFG" || echo "orca.yaml WARNING: auto-gemini in models.agy.hard is ignored"
-! grep -q 'auto-flash' "$CFG" || echo "orca.yaml WARNING: auto-flash is read as auto-gemini (newest Gemini model): rename it"
-grep -oE 'auto-[a-z]+' "$CFG" | sort -u | grep -vxE 'auto-(gemini|flash|opus|sonnet)' | sed 's/^/orca.yaml WARNING: unknown model alias: /' || true
 if command -v agy >/dev/null; then
   MODELS=$(command agy models 2>/dev/null | awk '{print $1}')
-  echo "agy auto: gemini=$(echo "$MODELS" | grep -E '^gemini-[0-9][0-9.]*-[a-z]+-high$' | sort -V | tail -1 || true) opus=$(echo "$MODELS" | grep -i opus | sort -V | tail -1 || true) sonnet=$(echo "$MODELS" | grep -i sonnet | sort -V | tail -1 || true)"
+  for A in $(grep -oE 'auto-[a-z]+' "$CFG" | sort -u); do F=${A#auto-}
+    case $F in opus|sonnet) M=$(echo "$MODELS" | grep -i "$F" | sort -V | tail -1 || true) ;; *) M=$(echo "$MODELS" | grep -E "^gemini-[0-9][0-9.]*-$F-high\$" | sort -V | tail -1 || true) ;; esac
+    [ -n "$M" ] && echo "agy $A=$M" || echo "orca.yaml WARNING: unresolved model alias: $A"
+  done
 fi
 for t in agy codex muse; do
   command -v "$t" >/dev/null && command -v howl >/dev/null && echo "provider $t: ok" || echo "provider $t: CLI or howl missing"

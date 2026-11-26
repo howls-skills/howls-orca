@@ -24,7 +24,7 @@ Brief mới không cần kết quả brief trước thì pane luôn được cle
 
 ## Provider
 
-Thứ tự mặc định agy > codex > muse > claude (`.howl/orca.yaml`), chỉ sang provider kế khi mọi account của provider hiện tại hết quota; quota quyết định, không phải PM (`scripts/pane.sh pick`). agy, codex chạy trong pane Orca; muse chạy headless bằng `pane.sh exec muse` (Orca chưa quan sát được lượt của muse); claude chỉ là subagent của pane gốc (dễ / vừa / tester `sonnet`, khó `opus`). Model chọn theo tier, không bao giờ ghi cứng tên model: agy dễ / vừa dùng `auto-gemini` = model Gemini `-high` có số phiên bản cao nhất trong `agy models` (hiện là `gemini-4-hydrogen-high`).
+Thứ tự mặc định agy > codex > muse > claude (`.howl/orca.yaml`), chỉ sang provider kế khi mọi account của provider hiện tại hết quota; quota quyết định, không phải PM (`scripts/pane.sh pick`). agy, codex chạy trong pane Orca; muse chạy headless bằng `pane.sh exec muse` (Orca chưa quan sát được lượt của muse); claude chỉ là subagent của pane gốc (dễ / vừa / tester `sonnet`, khó `opus`). Model chọn theo tier, không bao giờ ghi cứng tên model: alias `auto-<họ>` = `gemini-<version>-<họ>-high` mới nhất trong `agy models`; agy dễ / vừa / tester dùng `auto-hydrogen` (hiện `gemini-4-hydrogen-high`), khó dùng `auto-carbon`, hết capacity sang `auto-neon`. agy chỉ chạy trong pane: mở agy CLI rồi gõ brief vào ô chat (`pane.sh send`), không bao giờ chạy headless.
 
 ## Dùng gì của Orca, không dùng gì
 
