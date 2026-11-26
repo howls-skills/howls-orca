@@ -2,6 +2,28 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [1.0.0] - 2026-11-26
+
+Bản gọn hấp thu ý tưởng của [delegate-skills](https://github.com/amElnagdy/delegate-skills): Claude chỉ lên plan, viết tài liệu, giao việc và tự kiểm kết quả; agy, codex, muse thực thi. SKILL.md + references + worker.md từ 11.357 xuống khoảng 6.300 từ. Kiểm trên Orca 1.4.269, codex-cli 0.167.2, Muse Code 1.4.25: `pane.sh --self-check` qua (47 filter); pane codex và agy: `send`, `send --clear`, `send` đều `RESULT=idle`; `exec muse` thật trả `RESULT=provider:quota` (account đang 402).
+
+### Added
+
+- Chạy độc lập: pm-orca tự vào plan mode, plan + nội dung SRS / design là gate duy nhất; sau khi duyệt ghi `.howl/ba/srs`, `.howl/ba/design` (khi có) và `.howl/orca/<slug>/plan.md`. Dòng `Team:` trong plan bật tester, devops (dev bắt buộc).
+- Provider muse: `fallback` mặc định `agy, codex, muse, claude`. Muse chạy headless bằng `pane.sh exec muse …` (Orca 1.4.269 chưa quan sát được lượt của muse trong pane), hết quota / 402 thì tự đánh dấu account.
+- Clear cho pane codex (`/clear`); nguyên tắc từ delegate-skills: "surface, don't absorb", dừng hỏi khi scope đổi, mang quyết định đã chốt sang các brief sau.
+
+### Changed
+
+- **BREAKING:** bỏ hợp đồng bắt buộc với pm-orchestrate, entry gọi thẳng dev, vòng plan-only của worker, pane cross-review cho mỗi task (chỉ task `hard` mới có review bằng provider khác), Gate 2. pm-orchestrate vẫn chọn được `executor: pm-orca` (mục "Called by pm-orchestrate").
+- **BREAKING:** brief ≤ 15 dòng với khoá cố định; STATUS bỏ `PLAN_READY`; `MAX_PARALLEL_DEVS` / `MAX_PARALLEL_TESTERS` gộp thành `MAX_PARALLEL` 3; task `hard` code luôn bằng model tier `hard`.
+- Clear bắt buộc: brief mới không cần kết quả brief trước luôn `send --clear`; agent không có lệnh clear hoặc clear không xác nhận được → `RESULT=blocked:clear`, PM đóng pane và mở pane mới (trước đây bỏ qua clear và vẫn gửi).
+- Fix loop tối đa 3 vòng, vòng 3 mở pane tier cao hơn.
+- Watchdog nhắc PM đọc lại `board.md`, `plan.md`, `team.env` (cộng ledger khi có).
+
+### Removed
+
+- Copy `.howl/herdr.yaml` sang `orca.yaml`, cảnh báo khoá `roles:`, mục duyệt thay user (orca-ops § 5 cũ; danh sách câu được / phải hỏi chuyển vào § 3).
+
 ## [0.11.0] - 2026-11-24
 
 ### Changed

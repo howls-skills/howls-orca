@@ -1,0 +1,2 @@
+main       user@example.com
+  không có allowance (no_allowance)

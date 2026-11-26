@@ -7,14 +7,19 @@
 #                  → PANE=<handle> KEY=<tabId>:<leafId> READY=idle|blocked:<reason>|timeout|unknown PROVIDER=<p> ACCOUNT=<a>
 #                  | PANE=none PROVIDER=claude ACCOUNT=subagent (7: no pane, do it as a claude subagent) | die (1)
 #   pane.sh pick   gemini|claude [--root <ROOT>] [--out <provider>[:<account>[:<minutes>]]]...
-#                  → `out: <provider> <account> <reason>` lines, then PROVIDER=agy|codex ACCOUNT=<a> (0)
+#                  → `out: <provider> <account> <reason>` lines, then PROVIDER=agy|codex|muse ACCOUNT=<a> (0)
 #                    | PROVIDER=claude ACCOUNT=subagent (0) | PROVIDER=none (2); --out marks an account (or all) out
+#                  order: `fallback:` of <ROOT>/.howl/orca.yaml, default agy codex muse claude; muse has no pane: use `exec`
 #   pane.sh send   [--clear] <handle> '<prompt>' [timeout-ms] [output-file]      (run it as ONE background command)
-#                  --clear: first put the pane's agent on a fresh conversation (agy: /clear; an agent without one keeps its context)
+#                  --clear: first put the pane's agent on a fresh conversation (agy, codex: /clear; another agent → blocked:clear)
 #                  → RESULT=idle (0) | blocked:<reason> (3; blocked:clear = not cleared, the prompt was NOT sent) | timeout (4)
 #                    | not-started (5) | error (1)
 #                    | provider:quota|capacity (6; only with output-file: no fresh STATUS line + provider error on screen)
 #                    followed by PANE=<handle>, so several sends can share one background command
+#   pane.sh exec   muse --account <a> --cwd <dir> --prompt-file <file> [--model <m>] [timeout-ms] <output-file>
+#                  (run it as ONE background command) runs `muse exec` headless, events in <output-file>.muse.jsonl
+#                  → RESULT=idle (0: exit 0 + run.terminal.completed + STATUS line) | timeout (4, process tree killed)
+#                    | provider:quota (6; marks muse:<a> out) | error (1) followed by PANE=muse:<a>
 #   pane.sh watchdog <PM pane key> [interval-s]          (background, PM inside Orca; key = $ORCA_PANE_KEY) re-prompts a PM turn
 #                                                        that died on an API error; exits after six lookups in a row without the pane
 #   pane.sh find   <tabId>:<leafId>                      → HANDLE=<handle> STATE=live|orphaned (0) | STATE=lost (2)
@@ -51,11 +56,17 @@ W_MARK='[pm-watchdog]'                # opens every watchdog prompt, so a frame 
 # --- keys that put a worker's agent on a fresh conversation, by agent identity (the only place they live) -----------
 # Written raw to the PTY, never as a prompt (--enter): a slash command sent as a prompt starts no turn, and from then on
 # Orca no longer sees the turns of that pane start (every later `send` would answer not-started).
-K_CLEAR_AGY=$'\x15/clear\r'           # ctrl+u empties the input box, /clear opens a new conversation
-# --- account quota texts of `howl agy quota` / `howl gpt quota` (the only place they live) -----------------------------------
+# Enter goes as its own write a moment later: codex takes a burst of keys for a paste and turns its \r into a newline.
+K_CLEAR=$'\x15/clear'                 # ctrl+u empties the input box, /clear opens a new conversation
+K_CLEAR_AGENTS=' antigravity codex '   # agentIdentity values where that holds (codex-cli 0.167: /new asks for a worktree first)
+# --- account quota texts of `howl agy|gpt|muse quota` (the only place they live) ---------------------------------------
 Q_ERR='^  lỗi:'                       # an account that cannot be used
 Q_GROUP='^  [^ ]'                     # howl agy: a model group header; its window lines are indented 4 (a group not printed = unused)
-Q_PCT='^[0-9]+%$'                     # the percent field of a window line: howl agy = share LEFT, howl gpt = share USED
+Q_PCT='^[0-9]+%$'                     # the percent field of a window line: howl agy = share LEFT, howl gpt|muse = share USED
+# howl muse prints this note instead of windows when `muse usage` reports a reason; no_allowance = every prompt fails
+# with API error 402 "Monthly spend limit reached" (checked with `muse exec`, Muse Code 1.4.25), so the account is out.
+# "(chưa có số liệu usage)" (no data yet) is not out.
+Q_NOALLOW='không có allowance'
 # ponytail: depth = nesting of non-terminal objects in the layout tree, good enough to pick the largest pane;
 # use real pane geometry if Orca ever exposes sizes.
 F_ANCHOR='def leaves(d): if type == "object" then (if .type == "terminal" then {handle, d} else (.[]? | leaves(d + 1)) end)
@@ -74,14 +85,14 @@ api_dead() { # stdin: screen text → 0 when an API error line near the bottom i
   awk -v pat="$P_API" -v mark="$W_MARK" '{ n++; if ($0 ~ pat) e = n; if (index($0, mark)) r = n }
                                          END { exit !(e > r && n - e <= 8) }'
 }
-quota_out() { # quota_out agy <Gemini|Claude> | quota_out codex; stdin: quota text → prints why the account is out (0) | nothing (1)
-  awk -v kind="$1" -v grp="${2:-}" -v err="$Q_ERR" -v ghdr="$Q_GROUP" -v pct="$Q_PCT" '
+quota_out() { # quota_out agy <Gemini|Claude> | quota_out codex|muse; stdin: quota text → prints why the account is out (0) | nothing (1)
+  awk -v kind="$1" -v grp="${2:-}" -v err="$Q_ERR" -v ghdr="$Q_GROUP" -v pct="$Q_PCT" -v noallow="$Q_NOALLOW" '
     function why(s,   i, r) { for (i = 1; i <= NF; i++) if ($i ~ pct) break
                               r = (s == "" ? $1 : s " " $1); for (; i <= NF; i++) r = r " " $i; return r }
-    $0 ~ err { sub(/^ +/, ""); print; out = 1; exit }
+    $0 ~ err || (kind == "muse" && index($0, noallow)) { sub(/^ +/, ""); print; out = 1; exit }
     kind == "agy" && $0 ~ ghdr { g = $0; sub(/^ +/, "", g); ing = index(g, grp) > 0; next }
     kind == "agy" && ing && /^    / { for (i = 1; i <= NF; i++) if ($i ~ pct && $i + 0 == 0) { print why(g); out = 1; exit } }
-    kind == "codex" && /^  [^ ]/ { for (i = 1; i <= NF; i++) if ($i ~ pct && $i + 0 >= 100) { print why(""); out = 1; exit } }
+    kind != "agy" && /^  [^ ]/ { for (i = 1; i <= NF; i++) if ($i ~ pct && $i + 0 >= 100) { print why(""); out = 1; exit } }
     END { exit !out }'
 }
 yaml_list() { # <ROOT> <key> [<block>] → items of the one-line list `key: [a, b]` (top level, or under `<block>:`) of .howl/orca.yaml
@@ -99,7 +110,7 @@ marked() { # <marker> → prints "marked out until HH:MM" (0) while it is valid;
 }
 mark_out() { # <provider>[:<account>[:<minutes>]] <gemini|claude> → writes the marker (no account = every account)
   local p a m g; IFS=: read -r p a m <<< "$1"
-  case "$p" in agy) g=$2 ;; codex) g=all ;; *) die "pick: --out agy|codex[:<account>[:<minutes>]]" ;; esac
+  case "$p" in agy) g=$2 ;; codex|muse) g=all ;; *) die "pick: --out agy|codex|muse[:<account>[:<minutes>]]" ;; esac
   case "${m:=60}" in *[!0-9]*) die "pick: --out minutes must be a number, got '$m'" ;; esac
   mkdir -p "$QDIR" && echo $(( $(date +%s) + m * 60 )) > "$QDIR/$p-${a:-ALL}-$g"
 }
@@ -121,11 +132,12 @@ pick_quota() { # see the header: the provider + account with quota for the work'
     shift 2
   done
   for s in $outs; do mark_out "$s" "$grp"; done
-  for p in $(yaml_list "$root" fallback | grep . || echo agy codex claude); do
+  for p in $(yaml_list "$root" fallback | grep . || echo agy codex muse claude); do
     case "$p" in
       claude) echo "PROVIDER=claude ACCOUNT=subagent"; return 0 ;;
       agy) hp=agy g=$grp ;;
       codex) hp=gpt g=all ;;
+      muse) hp=muse g=all ;;
       *) echo "out: $p ALL unknown provider"; continue ;;
     esac
     command -v "${HOWL:-howl}" >/dev/null && command -v "$p" >/dev/null || { echo "out: $p ALL CLI or account tool missing"; continue; }
@@ -138,6 +150,9 @@ pick_quota() { # see the header: the provider + account with quota for the work'
     done
   done
   echo "PROVIDER=none"; return 2
+}
+clear_known() { # <agentIdentity> → 0 when K_CLEAR works for that agent
+  case "$K_CLEAR_AGENTS" in *" ${1:-none} "*) return 0 ;; esac; return 1
 }
 keyrow() { # <tabId>:<leafId> → the pane's row of `terminal list`
   "$ORCA" terminal list --json 2>/dev/null | jq -c --arg t "${1%%:*}" --arg l "${1#*:}" --arg k "$1" "$F_KEYROW" 2>/dev/null | head -1
@@ -165,6 +180,7 @@ open_pane() {
       claude) echo "PANE=none PROVIDER=claude ACCOUNT=subagent"; exit 7 ;;
       agy) need="howl agy env $acct)" ;;
       codex) need="howl gpt env $acct)" ;;
+      muse) die "open: quota picked muse $acct; muse is headless, run it with 'pane.sh exec muse --account $acct ...'" ;;
       *) die "open: no provider has quota for $want (out lines above)" ;;
     esac
     case "$cmd" in *"$need"*) ;; *) die "open: quota picked $pv $acct; --cmd starts another one (it must contain '$need')" ;; esac
@@ -212,18 +228,22 @@ open_pane() {
   echo "PANE=$h KEY=${key:-unknown} READY=${ready:-unknown}${pv:+ PROVIDER=$pv ACCOUNT=$acct}"
 }
 
-clear_pane() { # <handle> → 0: the agent is on a fresh conversation, or has no clear keys (context kept, said on stderr) | 1: not confirmed
+clear_pane() { # <handle> → 0: the agent is on a fresh conversation | 1: not confirmed, or the agent has no known clear keys
   local h=$1 who keys out
   who=$("$ORCA" terminal list --json 2>/dev/null | jqr --arg h "$h" "$F_ROW | .agentIdentity // empty")
-  case "$who" in
-    antigravity) keys=$K_CLEAR_AGY ;;
-    *) echo "pane.sh: send --clear: no clear command known for agent '${who:-none}', context kept" >&2; return 0 ;;
-  esac
+  clear_known "$who" || { echo "pane.sh: send --clear: no clear command known for agent '${who:-none}'; open a fresh pane" >&2; return 1; }
   # never clear under a working agent or an open dialog: that would throw away the turn in progress
   [ "$("$ORCA" terminal wait --terminal "$h" --for tui-idle --timeout-ms 1000 --json 2>&1 | jqr "$F_WAIT")" = idle ] || return 1
-  out=$("$ORCA" terminal send --terminal "$h" --text "$keys" --json 2>&1)
-  [ "$(echo "$out" | jqr "$F_SENT")" = true ] || { echo "$out" >&2; return 1; }
-  [ "$("$ORCA" terminal wait --terminal "$h" --for tui-idle --timeout-ms 15000 --json 2>&1 | jqr "$F_WAIT")" = idle ]
+  for keys in "$K_CLEAR" $'\r'; do
+    out=$("$ORCA" terminal send --terminal "$h" --text "$keys" --json 2>&1)
+    [ "$(echo "$out" | jqr "$F_SENT")" = true ] || { echo "$out" >&2; return 1; }
+    sleep 1
+  done
+  # timeout passes: codex-cli 0.167 keeps a spinner title after /clear, so Orca may not call the fresh chat idle; a dialog
+  # still blocks, and `send` then needs Orca to see the turn start
+  case "$("$ORCA" terminal wait --terminal "$h" --for tui-idle --timeout-ms 15000 --json 2>&1 | jqr "$F_WAIT")" in
+    idle|timeout) return 0 ;; *) return 1 ;;
+  esac
 }
 
 send_prompt() {
@@ -246,9 +266,60 @@ send_prompt() {
   case "$res" in idle) return 0 ;; blocked:*) return 3 ;; timeout) return 4 ;; provider:*) return 6 ;; *) return 1 ;; esac
 }
 
+# --- muse exec events (`muse exec --json`, Muse Code 1.4.25; the only place their shape lives) ----------------------
+# a run ends with one payload.kind == "run_terminal" event; success = terminal "completed" (as delegate-skills' muse relay)
+F_MUSE_DONE='select(.payload.kind? == "run_terminal") | .payload.terminal // "completed"'
+F_MUSE_FAIL='select(.payload.kind? == "run_terminal" and (.payload.terminal // "completed") != "completed") | .payload.reason // empty'
+P_MUSE_QUOTA='API error 402|spend limit|billing_error|no_allowance'   # any case, with P_QUOTA
+muse_result() { # <exit code> <events file> <output file> [timedout] → idle | timeout | provider:quota | error
+  local rc=$1 ev=$2 file=$3 done
+  [ -n "${4:-}" ] && { echo timeout; return; }
+  if jq -r "$F_MUSE_FAIL" "$ev" 2>/dev/null | grep -qiE "$P_MUSE_QUOTA|$P_QUOTA"; then echo provider:quota; return; fi
+  done=$(jq -r "$F_MUSE_DONE" "$ev" 2>/dev/null | tail -1)
+  # exit 0 without run.terminal.completed is not success
+  if [ "$rc" -eq 0 ] && [ "$done" = completed ] && grep -v '^[[:space:]]*$' "$file" 2>/dev/null | tail -1 | grep -q '^STATUS:'; then
+    echo idle
+  else echo error; fi
+}
+exec_muse() {
+  local who=${1:-} acct="" cwd="" pf="" model="" timeout=1200000 file="" ev rc res pid dog tmo
+  [ "$who" = muse ] || die "exec: only 'exec muse' is supported"; shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --account) acct=$2 ;; --cwd) cwd=$2 ;; --prompt-file) pf=$2 ;; --model) model=$2 ;;
+      --*) die "exec: unknown flag $1" ;;
+      *) [ $# -ge 2 ] && { timeout=$1; shift; }; file=$1; shift; break ;;
+    esac
+    shift 2
+  done
+  [ -n "$acct" ] && [ -d "$cwd" ] && [ -f "$pf" ] && [ -n "$file" ] ||
+    die "exec: exec muse --account <a> --cwd <dir> --prompt-file <file> [--model <m>] [timeout-ms] <output-file>"
+  case "$timeout" in *[!0-9]*|'') die "exec: timeout-ms must be a number, got '$timeout'" ;; esac
+  ev="$file.muse.jsonl"; tmo=$(mktemp); rm -f "$tmo"
+  set -m   # own process groups: a timeout kills muse and every child it started
+  ( eval "$("${HOWL:-howl}" muse env "$acct")" && cd "$cwd" &&
+    exec muse exec --json --prompt-file "$pf" --disable-approval --trust-workspace --workspace "$cwd" \
+      --user-input-auto-resolve ${model:+--model "$model"} ) > "$ev" 2> "$ev.stderr" < /dev/null &
+  pid=$!
+  ( sleep $(( (timeout + 999) / 1000 )); touch "$tmo"; kill -TERM -- -"$pid" 2>/dev/null; sleep 10
+    kill -KILL -- -"$pid" 2>/dev/null ) > /dev/null 2>&1 &
+  dog=$!; disown "$dog"
+  set +m
+  trap "kill -TERM -- -$pid -$dog 2>/dev/null; rm -f '$tmo'" EXIT   # the PM stopping the command stops muse too
+  exec 3>&2 2>/dev/null; wait "$pid"; rc=$?; exec 2>&3 3>&-   # no "Terminated" job notice on a timeout
+  kill -TERM -- -"$dog" 2>/dev/null
+  res=$(muse_result "$rc" "$ev" "$file" "$([ -f "$tmo" ] && echo 1)")
+  case "$res" in
+    provider:quota) mark_out "muse:$acct" all ;;
+    error) echo "pane.sh: exec: muse exit $rc; $(tail -1 "$ev.stderr" 2>/dev/null)" >&2 ;;
+  esac
+  echo "RESULT=$res PANE=muse:$acct"
+  case "$res" in idle) return 0 ;; timeout) return 4 ;; provider:*) return 6 ;; *) return 1 ;; esac
+}
+
 watchdog() {
   local key=${1:?PM pane key (ORCA_PANE_KEY)} every=${2:-300} prev="" cur h miss=0
-  local msg="$W_MARK The last turn ended on an API error. Resume the run: read the ledger and the board again, continue at next:."
+  local msg="$W_MARK The last turn ended on an API error. Resume the run: read <TEAM>/board.md, <TEAM>/plan.md and <TEAM>/team.env again (plus the pm-orchestrate ledger when one exists), continue from the board."
   while [ "$miss" -lt 6 ]; do   # the app may quit and restart, and the handle may change: follow the key
     sleep "$every"
     h=$(keyrow "$key" | jqr .handle)
@@ -297,6 +368,16 @@ self_check() {
   t send-started   send.json          true         "$F_STARTED"
   t send-accepted  send-accepted.json false        "$F_STARTED"
   t clear-agent    list.json          antigravity  --arg h term_b "$F_ROW | .agentIdentity // empty"
+  c() { # c <name> <handle in list.json> <yes|no: send --clear knows its keys>
+    local got=no; clear_known "$(jq -r --arg h "$2" "$F_ROW | .agentIdentity // empty" "$fx/list.json")" && got=yes
+    [ "$got" = "$3" ] || { echo "fail $1: got '$got', want '$3'"; exit 1; }
+    n=$((n + 1))
+  }
+  c clear-agy    term_b      yes
+  c clear-codex  term_codex  yes
+  c clear-muse   term_muse   no
+  c clear-claude term_claude no
+  c clear-none   term_old    no
   t clear-sent     send-clear.json    true         "$F_SENT"
   t clear-refused  wait-timeout.json  false        "$F_SENT"
   t wait-idle      wait-idle.json     idle         "$F_WAIT"
@@ -342,6 +423,24 @@ self_check() {
   q quota-agy-error-gemini quota-howl-agy-error.txt      "$e" agy Gemini
   q quota-codex-out        quota-howl-gpt.txt            "30d 100% reset Sat 09:45" codex
   q quota-codex-ok         quota-howl-gpt-ok.txt         ""   codex
+  q quota-muse-noallow     quota-howl-muse.txt           "không có allowance (no_allowance)" muse
+  q quota-muse-out         quota-howl-muse-out.txt       "5h 100% reset 16:20" muse
+  q quota-muse-ok          quota-howl-muse-ok.txt        ""   muse
+  q quota-muse-error       quota-howl-agy-error.txt      "$e" muse
+  m() { # m <name> <events file> <exit code> <STATUS line or ""> <expected muse_result> [timedout]
+    local of got; [ -f "$fx/$2" ] || { echo "skip $1 (no $2)"; return; }
+    of=$(mktemp); [ -n "$4" ] && printf 'report\n%s\n' "$4" > "$of"
+    got=$(muse_result "$3" "$fx/$2" "$of" "${6:-}"); rm -f "$of"
+    [ "$got" = "$5" ] || { echo "fail $1: got '$got', want '$5'"; exit 1; }
+    n=$((n + 1))
+  }
+  m muse-ok          muse-exec-ok.jsonl         0 "STATUS: done" idle
+  m muse-no-status   muse-exec-ok.jsonl         0 ""             error
+  m muse-exit1       muse-exec-ok.jsonl         1 "STATUS: done" error
+  m muse-no-terminal muse-exec-noterminal.jsonl 0 "STATUS: done" error
+  m muse-402         muse-exec-402.jsonl        1 ""             provider:quota
+  m muse-failed      muse-exec-failed.jsonl     1 ""             error
+  m muse-timeout     muse-exec-ok.jsonl         0 "STATUS: done" timeout 1
   [ "$n" -gt 0 ] || { echo "self-check: no fixtures in $fx"; exit 1; }
   echo "self-check: ok ($n filters)"
 }
@@ -350,9 +449,10 @@ case "${1:-}" in
   open) shift; open_pane "$@" ;;
   pick) shift; pick_quota "$@" ;;
   send) shift; send_prompt "$@" ;;
+  exec) shift; exec_muse "$@" ;;
   watchdog) shift; watchdog "$@" ;;
   find) shift; find_pane "$@" ;;
   anchor) shift; anchor_pane "$@" ;;
   --self-check) self_check ;;
-  *) sed -n '2,23p' "$0" >&2; exit 64 ;;
+  *) sed -n '2,29p' "$0" >&2; exit 64 ;;
 esac
