@@ -106,11 +106,12 @@ RID=$("$ORCA" repo list --json | jq -r --arg p "$ROOT" '.result.repos[]|select(.
 cat "$CFG"
 grep -q 'muse' "$CFG" || echo "orca.yaml WARNING: no muse entry: add muse to fallback, accounts, models (providers.md § 1)"
 ! grep -qE '^  claude:' "$CFG" || echo "orca.yaml WARNING: accounts.claude / models.claude are ignored (providers.md § 6)"
-! grep -qE 'hard:.*auto-flash' "$CFG" || echo "orca.yaml WARNING: auto-flash in models.agy.hard is ignored"
-grep -oE 'auto-[a-z]+' "$CFG" | sort -u | grep -vxE 'auto-(flash|opus|sonnet)' | sed 's/^/orca.yaml WARNING: unknown model alias: /' || true
+! grep -qE 'hard:.*auto-(flash|gemini)' "$CFG" || echo "orca.yaml WARNING: auto-gemini in models.agy.hard is ignored"
+! grep -q 'auto-flash' "$CFG" || echo "orca.yaml WARNING: auto-flash is read as auto-gemini (newest Gemini model): rename it"
+grep -oE 'auto-[a-z]+' "$CFG" | sort -u | grep -vxE 'auto-(gemini|flash|opus|sonnet)' | sed 's/^/orca.yaml WARNING: unknown model alias: /' || true
 if command -v agy >/dev/null; then
   MODELS=$(command agy models 2>/dev/null | awk '{print $1}')
-  echo "agy auto: flash=$(echo "$MODELS" | grep -E '^gemini-[0-9][0-9.]*-flash(-high)?$' | sort -V | tail -1 || true) opus=$(echo "$MODELS" | grep -i opus | sort -V | tail -1 || true) sonnet=$(echo "$MODELS" | grep -i sonnet | sort -V | tail -1 || true)"
+  echo "agy auto: gemini=$(echo "$MODELS" | grep -E '^gemini-[0-9][0-9.]*-[a-z]+-high$' | sort -V | tail -1 || true) opus=$(echo "$MODELS" | grep -i opus | sort -V | tail -1 || true) sonnet=$(echo "$MODELS" | grep -i sonnet | sort -V | tail -1 || true)"
 fi
 for t in agy codex muse; do
   command -v "$t" >/dev/null && command -v howl >/dev/null && echo "provider $t: ok" || echo "provider $t: CLI or howl missing"

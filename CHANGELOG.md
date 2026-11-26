@@ -18,6 +18,7 @@ Bản gọn hấp thu ý tưởng của [delegate-skills](https://github.com/amE
 - **BREAKING:** brief ≤ 15 dòng với khoá cố định; STATUS bỏ `PLAN_READY`; `MAX_PARALLEL_DEVS` / `MAX_PARALLEL_TESTERS` gộp thành `MAX_PARALLEL` 3; task `hard` code luôn bằng model tier `hard`.
 - Clear bắt buộc: brief mới không cần kết quả brief trước luôn `send --clear`; agent không có lệnh clear hoặc clear không xác nhận được → `RESULT=blocked:clear`, PM đóng pane và mở pane mới (trước đây bỏ qua clear và vẫn gửi).
 - Fix loop tối đa 3 vòng, vòng 3 mở pane tier cao hơn.
+- **BREAKING:** model mặc định của agy (task dễ / vừa) đổi từ Gemini 3.8 Flash sang Gemini 4 Hydrogen: alias `auto-flash` thay bằng `auto-gemini` = model `gemini-<phiên bản>-<họ>-high` có phiên bản cao nhất trong `agy models`, không còn giới hạn ở họ flash. `orca.yaml` cũ ghi `auto-flash` vẫn chạy (đọc như `auto-gemini`) và Phase 0 in cảnh báo đổi tên.
 - Watchdog nhắc PM đọc lại `board.md`, `plan.md`, `team.env` (cộng ledger khi có).
 
 ### Removed

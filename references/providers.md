@@ -13,15 +13,15 @@ accounts:                              # auto = the order of `howl <tool> list`
   codex: auto
   muse: auto
 models:                                # tier → model (a list = order to try on a capacity error); tester = the tester role
-  agy:   { easy: auto-flash, medium: auto-flash, hard: [auto-opus, auto-sonnet], tester: auto-sonnet }
+  agy:   { easy: auto-gemini, medium: auto-gemini, hard: [auto-opus, auto-sonnet], tester: auto-sonnet }
   codex: { easy: auto, medium: auto, hard: auto, tester: auto }
   muse:  { easy: auto, medium: auto, hard: auto, tester: auto }
 # claude: no account or model here; subagent model per § 6
 ```
 
-- agy: `auto-flash` = the highest-version `gemini-*-flash-high`; `auto-opus` / `auto-sonnet` = the highest-version opus / sonnet in `agy models`.
+- agy: `auto-gemini` = the highest-version `gemini-<version>-<family>-high` in `agy models` (by version number, any family: today `gemini-4-hydrogen-high`); the older alias `auto-flash` is read as `auto-gemini`; `auto-opus` / `auto-sonnet` = the highest-version opus / sonnet in `agy models`.
 - codex / muse `auto` = no model flag (the CLI's default).
-- `tester` missing → the value above, never `easy` (a flash tester marks cases Pass unchecked). `auto-flash` in `models.agy.hard` is ignored.
+- `tester` missing → the value above, never `easy` (a Gemini tester marks cases Pass unchecked). `auto-gemini` / `auto-flash` in `models.agy.hard` is ignored.
 
 ## 2. Start commands
 
@@ -32,7 +32,7 @@ models:                                # tier → model (a list = order to try o
 | Global skills | folders in `~/.gemini/config/skills.json` (→ `~/.agents/skills`) | `~/.agents/skills` | `~/.agents/skills` |
 | Project skills | `<repo>/.agents/skills` | `<repo>/.agents/skills` | `<repo>/.agents/skills` |
 
-agy model groups: `gemini` = flash; `claude` = opus + sonnet (one shared group). A group `howl agy quota` does not print counts as available, so a pane can still stop on quota: that is what `pick --out` is for. muse's built-in git skill forbids commits unless told: `worker.md` tells it to commit.
+agy model groups: `gemini` = every Gemini model; `claude` = opus + sonnet (one shared group). A group `howl agy quota` does not print counts as available, so a pane can still stop on quota: that is what `pick --out` is for. muse's built-in git skill forbids commits unless told: `worker.md` tells it to commit.
 
 ## 3. Choosing provider, account, model
 
