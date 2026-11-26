@@ -5,7 +5,7 @@ Plugin chứa skill **`pm-orca`** — vai PM của bộ **howls-team**, kênh th
 ## Yêu cầu
 
 - App Orca ≥ 1.4 đã cài (CLI nằm trong app: `/Applications/Orca.app/Contents/Resources/bin/orca`; không cần trên PATH).
-- `jq`, `git`; CLI provider `agy` / `codex` và tool account `hag` / `hcx` (thiếu cặp nào thì `pane.sh pick` bỏ qua provider đó).
+- `jq`, `git`; CLI provider `agy` / `codex` và tool account `howl` (thiếu cặp nào thì `pane.sh pick` bỏ qua provider đó).
 - Pane gốc (PM) chạy claude, trong hay ngoài Orca đều được. claude chỉ là pane gốc và subagent của nó, không bao giờ có pane worker.
 - Khuyên cài cùng howls-pm, howls-ba, howls-dev, howls-tester, howls-devops.
 
@@ -17,7 +17,7 @@ Plugin chứa skill **`pm-orca`** — vai PM của bộ **howls-team**, kênh th
 
 ## Provider
 
-Pane worker chỉ chạy agy hoặc codex; claude không bao giờ có pane: khi agy và codex đều hết quota cho việc cần làm, cùng brief đó được giao cho một subagent claude của pane gốc (tool `Agent`, model theo bảng tier của `pm-orchestrate` `references/delegation.md`: dễ `sonnet`, vừa / khó `opus`, tester `sonnet`). Mọi vai, mọi task dùng chung thứ tự agy > codex > claude, chỉ sang provider kế khi mọi account của provider hiện tại hết quota. Quota quyết định, không phải PM: `scripts/pane.sh pick <gemini|claude>` đọc `hag quota` / `hcx quota` theo nhóm model cần dùng (`claude` = opus / sonnet cho pane tester và plan task khó; `gemini` = flash cho mọi việc khác), đi theo `fallback` và `accounts` của `.howl/orca.yaml`, in provider + account phải dùng; `pane.sh open --pick` kiểm lại và từ chối account khác. Pane dừng vì lỗi quota mà `hag` chưa báo thì đánh dấu account đó hết bằng `pick --out`. agy: task dễ / vừa và phần code của task khó dùng Gemini flash bản mới nhất; plan task khó dùng opus → sonnet, không bao giờ về flash; vai tester dùng sonnet (khoá `models.<provider>.tester`). Lỗi 503 / hết capacity: thử model kế trong danh sách của tier, hết model thì `pick --out` sang provider kế. Cấu hình ở `.howl/orca.yaml`.
+Pane worker chỉ chạy agy hoặc codex; claude không bao giờ có pane: khi agy và codex đều hết quota cho việc cần làm, cùng brief đó được giao cho một subagent claude của pane gốc (tool `Agent`, model theo bảng tier của `pm-orchestrate` `references/delegation.md`: dễ `sonnet`, vừa / khó `opus`, tester `sonnet`). Mọi vai, mọi task dùng chung thứ tự agy > codex > claude, chỉ sang provider kế khi mọi account của provider hiện tại hết quota. Quota quyết định, không phải PM: `scripts/pane.sh pick <gemini|claude>` đọc `howl agy quota` / `howl gpt quota` theo nhóm model cần dùng (`claude` = opus / sonnet cho pane tester và plan task khó; `gemini` = flash cho mọi việc khác), đi theo `fallback` và `accounts` của `.howl/orca.yaml`, in provider + account phải dùng; `pane.sh open --pick` kiểm lại và từ chối account khác. Pane dừng vì lỗi quota mà `howl agy quota` chưa báo thì đánh dấu account đó hết bằng `pick --out`. agy: task dễ / vừa và phần code của task khó dùng Gemini flash bản mới nhất; plan task khó dùng opus → sonnet, không bao giờ về flash; vai tester dùng sonnet (khoá `models.<provider>.tester`). Lỗi 503 / hết capacity: thử model kế trong danh sách của tier, hết model thì `pick --out` sang provider kế. Cấu hình ở `.howl/orca.yaml`.
 
 ## Dùng gì của Orca, không dùng gì
 
@@ -32,7 +32,7 @@ Pane worker chỉ chạy agy hoặc codex; claude không bao giờ có pane: khi
 | Trình duyệt (mọi vai) | Trình duyệt nhúng của Orca, tab riêng của worker, profile riêng của dự án (`howl-<project>`, không bao giờ `default`); không mở trình duyệt ngoài, không chrome-devtools hay MCP trình duyệt khác; Playwright chỉ khi brief ghi `Browser: playwright`. Google Sheets dùng chung: chỉ lọc trong filter view riêng, không đổi filter / sort chung. Luật tester ở `conventions.md` mục 3 của howls-tester |
 | URL app chạy local | `orca ports` |
 | Worktree | `git worktree` ở `.howl/.wt/<slug>-dev-k`; repo đăng ký với Orca, bật hiện worktree ngoài |
-| Account | `hag` / `hcx` theo từng pane, do `pane.sh pick` chọn |
+| Account | `howl` theo từng pane, do `pane.sh pick` chọn |
 
 Không dùng `orca orchestration` (state nằm trong runtime Orca, không vào git; worker phải tự gọi CLI), `orca agent launch` / `orca worktree create --agent` (mở tab riêng, không nhận account theo pane, cờ bypass hay `--add-dir`), `orca account select` (chọn theo host, không theo pane), `orca artifacts share` / `orca skills share` (tạo link công khai).
 

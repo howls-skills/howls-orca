@@ -3,7 +3,7 @@ name: pm-orca
 description: 'PM role, pane executor for pm-orchestrate on Orca: the root pane is PM and BA; Dev, Tester and DevOps each run as a split pane of one Orca tab (agy > codex, model by tier), or as a claude subagent of the root pane when both are out of quota, briefed through files. Use for "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev". Requires the Orca app, the `orca` CLI and a claude root pane. Not for: work one agent can do (pm-orchestrate), Orca''s own `orchestration` skill.'
 argument-hint: <feature to build>
 metadata:
-  version: "0.10.0"
+  version: "0.11.0"
 ---
 
 # pm-orca
@@ -101,7 +101,7 @@ Provider, account and model of a pane: provider + account come from `pane.sh pic
 ## 7. Phase 0 — Setup (the first time a step needs a pane)
 
 ### 0.1 Checks
-- `jq`, `git` and the `orca` CLI exist (block 0.2 finds it: PATH, then `/Applications/Orca.app/Contents/Resources/bin/orca`); Orca app ≥ 1.4 runs (`orca open` starts it). agy and codex each need their CLI and account tool (`hag` / `hcx`); `pane.sh pick` skips a provider that lacks one (note it in `## Decisions`); claude needs neither (it is the root pane). `PROVIDER=none` → ask the user.
+- `jq`, `git` and the `orca` CLI exist (block 0.2 finds it: PATH, then `/Applications/Orca.app/Contents/Resources/bin/orca`); Orca app ≥ 1.4 runs (`orca open` starts it). agy and codex each need their CLI and account tool (`howl`); `pane.sh pick` skips a provider that lacks one (note it in `## Decisions`); claude needs neither (it is the root pane). `PROVIDER=none` → ask the user.
 - `git status --short` shows nothing outside `.howl/`; otherwise ask the user (commit or stash).
 - `<TEAM>/board.md` exists → ask the user: continue or change the slug. Continue = read board + `team.env` + ledger, then for every pane marked `open` run `pane.sh find <Key>`: `STATE=live` → keep it (update the handle when it changed); `STATE=orphaned` → the stale-handle bullet of orca-ops.md § 3 (never close a pane whose brief is still running); `STATE=lost` → closed. Never open a new pane for a role while its old pane is live. Resume at `next:`, skip 0.2–0.3. A branch `feat/<slug>*` or directory `.howl/.wt/<slug>-*` already exists without a board → stop, ask the user, delete nothing.
 
@@ -144,8 +144,8 @@ if command -v agy >/dev/null; then
   newest() { echo "$MODELS" | grep -E "^gemini-[0-9][0-9.]*-$1(-high)?\$" | sort -V | tail -1 || true; }
   echo "agy auto: flash=$(newest flash) opus=$(echo "$MODELS" | grep -i opus | sort -V | tail -1 || true) sonnet=$(echo "$MODELS" | grep -i sonnet | sort -V | tail -1 || true)"
 fi
-for t in agy:hag codex:hcx; do
-  command -v "${t%%:*}" >/dev/null && command -v "${t##*:}" >/dev/null && echo "provider ${t%%:*}: ok" || echo "provider ${t%%:*}: CLI or account tool missing"
+for t in agy codex; do
+  command -v "$t" >/dev/null && command -v howl >/dev/null && echo "provider $t: ok" || echo "provider $t: CLI or account tool (howl) missing"
 done
 
 # Core skills each provider can load by itself (global + project; providers.md § 4). skills.tsv = name → fallback SKILL.md for the brief's file: line
@@ -206,7 +206,7 @@ set -euo pipefail
 [ -d "<WT>" ] || git -C <ROOT> worktree add -b "<branch>" "<WT>" "feat/<slug>"
 ORCA="<ORCA from team.env>" bash <SKILL_DIR>/scripts/pane.sh open --mode <MODE> [--anchor <H>] --pick <gemini|claude> \
   --root <ROOT> --slug <slug> --cwd "<the role's working dir, § 5>" --title "<name> - <provider> <model> - <acct>" \
-  --cmd 'eval "$(<hag|hcx> env <acct>)" && command <agy|codex> <flags from providers.md § 2>'
+  --cmd 'eval "$(howl <agy|gpt> env <acct>)" && command <agy|codex> <flags from providers.md § 2>'
 ```
 
 | Situation | `--mode` | Extra |

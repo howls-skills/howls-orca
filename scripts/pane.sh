@@ -2,7 +2,7 @@
 # pane.sh — the one place in pm-orca that knows the JSON shapes of the Orca CLI.
 #   pane.sh open   --mode in-orca|new-tab|split [--anchor <handle>] [--direction vertical|horizontal]
 #                  --root <ROOT> --slug <slug> --cwd <dir> --cmd '<agent start command>' --title '<pane label>'
-#                  --pick gemini|claude   (agent pane: runs `pick` first; --cmd must start the picked `hag|hcx env <account>)`)
+#                  --pick gemini|claude   (agent pane: runs `pick` first; --cmd must start the picked `howl agy|gpt env <account>)`)
 #                  [--no-wait]   (a pane that runs no agent, e.g. `app - local`; needs no --pick)
 #                  → PANE=<handle> KEY=<tabId>:<leafId> READY=idle|blocked:<reason>|timeout|unknown PROVIDER=<p> ACCOUNT=<a>
 #                  | PANE=none PROVIDER=claude ACCOUNT=subagent (7: no pane, do it as a claude subagent) | die (1)
@@ -52,10 +52,10 @@ W_MARK='[pm-watchdog]'                # opens every watchdog prompt, so a frame 
 # Written raw to the PTY, never as a prompt (--enter): a slash command sent as a prompt starts no turn, and from then on
 # Orca no longer sees the turns of that pane start (every later `send` would answer not-started).
 K_CLEAR_AGY=$'\x15/clear\r'           # ctrl+u empties the input box, /clear opens a new conversation
-# --- account quota texts of `hag quota` / `hcx quota` (the only place they live) -----------------------------------
+# --- account quota texts of `howl agy quota` / `howl gpt quota` (the only place they live) -----------------------------------
 Q_ERR='^  lỗi:'                       # an account that cannot be used
-Q_GROUP='^  [^ ]'                     # hag: a model group header; its window lines are indented 4 (a group not printed = unused)
-Q_PCT='^[0-9]+%$'                     # the percent field of a window line: hag = share LEFT, hcx = share USED
+Q_GROUP='^  [^ ]'                     # howl agy: a model group header; its window lines are indented 4 (a group not printed = unused)
+Q_PCT='^[0-9]+%$'                     # the percent field of a window line: howl agy = share LEFT, howl gpt = share USED
 # ponytail: depth = nesting of non-terminal objects in the layout tree, good enough to pick the largest pane;
 # use real pane geometry if Orca ever exposes sizes.
 F_ANCHOR='def leaves(d): if type == "object" then (if .type == "terminal" then {handle, d} else (.[]? | leaves(d + 1)) end)
@@ -103,16 +103,16 @@ mark_out() { # <provider>[:<account>[:<minutes>]] <gemini|claude> → writes the
   case "${m:=60}" in *[!0-9]*) die "pick: --out minutes must be a number, got '$m'" ;; esac
   mkdir -p "$QDIR" && echo $(( $(date +%s) + m * 60 )) > "$QDIR/$p-${a:-ALL}-$g"
 }
-account_out() { # <provider> <tool> <account> <marker group> <Gemini|Claude> → prints why the account is out (0) | nothing (1)
+account_out() { # <provider> <howl provider> <account> <marker group> <Gemini|Claude> → prints why the account is out (0) | nothing (1)
   local q rc
   { marked "$1-$3-$4" || marked "$1-ALL-$4"; } && return 0
-  q=$("$2" quota "$3" 2>&1); rc=$?
+  q=$("${HOWL:-howl}" "$2" quota "$3" 2>&1); rc=$?
   echo "$q" | quota_out "$1" "$5" && return 0
   [ "$rc" -eq 0 ] || { echo "quota tool failed (exit $rc): $(echo "$q" | tail -1 | sed 's/^ *//')"; return 0; }
   return 1
 }
 pick_quota() { # see the header: the provider + account with quota for the work's agy model group
-  local grp=${1:-} pat root="" outs="" s p g tool accts a why
+  local grp=${1:-} pat root="" outs="" s p g hp accts a why
   case "$grp" in gemini) pat=Gemini ;; claude) pat=Claude ;;
     *) die "pick: pick gemini|claude [--root <ROOT>] [--out <provider>[:<account>[:<minutes>]]]..." ;; esac
   shift
@@ -124,16 +124,16 @@ pick_quota() { # see the header: the provider + account with quota for the work'
   for p in $(yaml_list "$root" fallback | grep . || echo agy codex claude); do
     case "$p" in
       claude) echo "PROVIDER=claude ACCOUNT=subagent"; return 0 ;;
-      agy) tool=${HAG:-hag} g=$grp ;;
-      codex) tool=${HCX:-hcx} g=all ;;
+      agy) hp=agy g=$grp ;;
+      codex) hp=gpt g=all ;;
       *) echo "out: $p ALL unknown provider"; continue ;;
     esac
-    command -v "$tool" >/dev/null && command -v "$p" >/dev/null || { echo "out: $p ALL CLI or account tool missing"; continue; }
+    command -v "${HOWL:-howl}" >/dev/null && command -v "$p" >/dev/null || { echo "out: $p ALL CLI or account tool missing"; continue; }
     accts=$(yaml_list "$root" "$p" accounts)
-    [ -n "$accts" ] || accts=$("$tool" list 2>/dev/null | awk '{ print ($1 == "*" ? $2 : $1) }')
+    [ -n "$accts" ] || accts=$("${HOWL:-howl}" "$hp" list 2>/dev/null | awk '{ print ($1 == "*" ? $2 : $1) }')
     [ -n "$accts" ] || { echo "out: $p ALL no accounts"; continue; }
     for a in $accts; do
-      if why=$(account_out "$p" "$tool" "$a" "$g" "$pat"); then echo "out: $p $a $why"
+      if why=$(account_out "$p" "$hp" "$a" "$g" "$pat"); then echo "out: $p $a $why"
       else echo "PROVIDER=$p ACCOUNT=$a"; return 0; fi
     done
   done
@@ -163,8 +163,8 @@ open_pane() {
     pv=$(echo "$picked" | sed -n 's/^PROVIDER=\([^ ]*\).*/\1/p'); acct=$(echo "$picked" | sed -n 's/^PROVIDER=.* ACCOUNT=//p')
     case "$pv" in
       claude) echo "PANE=none PROVIDER=claude ACCOUNT=subagent"; exit 7 ;;
-      agy) need="hag env $acct)" ;;
-      codex) need="hcx env $acct)" ;;
+      agy) need="howl agy env $acct)" ;;
+      codex) need="howl gpt env $acct)" ;;
       *) die "open: no provider has quota for $want (out lines above)" ;;
     esac
     case "$cmd" in *"$need"*) ;; *) die "open: quota picked $pv $acct; --cmd starts another one (it must contain '$need')" ;; esac
@@ -332,16 +332,16 @@ self_check() {
     n=$((n + 1))
   }
   local e='lỗi: chưa login (open /home/user/.agy-gweb/.gemini/antigravity-cli/antigravity-oauth-token: no such file or directory)'
-  q quota-agy-claude-out   quota-hag.txt            "Claude and GPT models weekly 0% reset 11-25 10:56" agy Claude
-  q quota-agy-gemini-ok    quota-hag.txt            ""   agy Gemini
-  q quota-agy-claude-ok    quota-hag-ok.txt         ""   agy Claude
-  q quota-agy-gemini-ok2   quota-hag-ok.txt         ""   agy Gemini
-  q quota-agy-gemini-out   quota-hag-gemini-out.txt "Gemini models quota 0% reset 11-20 12:41" agy Gemini
-  q quota-agy-claude-ok2   quota-hag-gemini-out.txt ""   agy Claude
-  q quota-agy-error-claude quota-hag-error.txt      "$e" agy Claude
-  q quota-agy-error-gemini quota-hag-error.txt      "$e" agy Gemini
-  q quota-codex-out        quota-hcx.txt            "30d 100% reset Sat 09:45" codex
-  q quota-codex-ok         quota-hcx-ok.txt         ""   codex
+  q quota-agy-claude-out   quota-howl-agy.txt            "Claude and GPT models weekly 0% reset 11-25 10:56" agy Claude
+  q quota-agy-gemini-ok    quota-howl-agy.txt            ""   agy Gemini
+  q quota-agy-claude-ok    quota-howl-agy-ok.txt         ""   agy Claude
+  q quota-agy-gemini-ok2   quota-howl-agy-ok.txt         ""   agy Gemini
+  q quota-agy-gemini-out   quota-howl-agy-gemini-out.txt "Gemini models quota 0% reset 11-20 12:41" agy Gemini
+  q quota-agy-claude-ok2   quota-howl-agy-gemini-out.txt ""   agy Claude
+  q quota-agy-error-claude quota-howl-agy-error.txt      "$e" agy Claude
+  q quota-agy-error-gemini quota-howl-agy-error.txt      "$e" agy Gemini
+  q quota-codex-out        quota-howl-gpt.txt            "30d 100% reset Sat 09:45" codex
+  q quota-codex-ok         quota-howl-gpt-ok.txt         ""   codex
   [ "$n" -gt 0 ] || { echo "self-check: no fixtures in $fx"; exit 1; }
   echo "self-check: ok ($n filters)"
 }

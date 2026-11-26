@@ -2,6 +2,13 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [0.11.0] - 2026-11-24
+
+### Changed
+
+- **BREAKING:** tool account đổi từ `hag` / `hcx` sang `howl` (howls-ai): `pane.sh pick` đọc `howl agy quota` / `howl gpt quota` và `howl <agy|gpt> list`, `--cmd` của pane phải bắt đầu bằng `eval "$(howl agy|gpt env <acct>)"`. Biến override `HAG` / `HCX` thay bằng `HOWL`.
+- Fixture quota đổi tên `quota-howl-agy*.txt` / `quota-howl-gpt*.txt`; `pane.sh --self-check` qua (31 filter).
+
 ## [0.10.0] - 2026-11-21
 
 Pane agy không còn mang ngữ cảnh của brief trước sang brief mới. Kiểm trên Orca 1.4.258 với agy 1.5.13: `pane.sh --self-check` qua (31 filter); 9 ca test với `orca` giả; vòng thật trên một pane agy: brief A, rồi `send --clear` brief B chạy ở hội thoại mới (lượt đầu 16.364 token ngữ cảnh, bằng một pane vừa mở), câu hỏi tiếp không `--clear` vẫn ở hội thoại của B; sau `/clear` model và thư mục `--add-dir` giữ nguyên.

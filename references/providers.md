@@ -8,7 +8,7 @@ Phase 0 creates it with the defaults below when missing and tells the user in on
 
 ```yaml
 fallback: [agy, codex, claude]      # every role, every task: agy panes, then codex panes, then claude subagents; move on only when EVERY account of the current one is out of quota
-accounts:                           # account priority; auto = the order of `hag list` / `hcx list`
+accounts:                           # account priority; auto = the order of `howl agy list` / `howl gpt list`
   agy: auto
   codex: auto
 models:                             # tier → model; hard = the model that plans hard tasks (a list = the order to try on a capacity error); hard tasks are coded on medium; tester = the tester role's model
@@ -28,19 +28,19 @@ models:                             # tier → model; hard = the model that plan
 |---|---|---|
 | Command in `--cmd` (after the account `eval`) | `command agy` | `command codex` |
 | Flags | `--model <m> --dangerously-skip-permissions --add-dir <dir>` | `[-m <m>] --dangerously-bypass-approvals-and-sandbox` |
-| Account (start of `--cmd`) | `eval "$(hag env <acct>)"` | `eval "$(hcx env <acct>)"` |
-| Quota (read by `pane.sh pick`) | `hag quota <acct>` — % **left** per window, per model group | `hcx quota <acct>` — % **used** per window |
+| Account (start of `--cmd`) | `eval "$(howl agy env <acct>)"` | `eval "$(howl gpt env <acct>)"` |
+| Quota (read by `pane.sh pick`) | `howl agy quota <acct>` — % **left** per window, per model group | `howl gpt quota <acct>` — % **used** per window |
 | Out of quota when | a window of the group needed shows 0% left, or the tool prints an error | a window shows ≥ 100% used, or the tool prints an error |
 | Global skills | `~/.gemini/config/skills.json` → `~/.agents/skills` (§ 4) | `~/.agents/skills` (read directly) |
 | Project skills | `<repo>/.agents/skills` | `<repo>/.agents/skills` |
 
-agy model groups: `gemini` = flash ("Gemini models"); `claude` = opus and sonnet ("Claude and GPT models", one shared group). `hag quota` prints a model group only while it has usage in the current window; a group it does not print counts as available, so a pane can still stop on a quota error: that is what `pick --out` is for (§ 3). claude (the root pane and its subagents) loads skills from `~/.claude/skills` or the howls plugins, project skills from `<repo>/.claude/skills`.
+agy model groups: `gemini` = flash ("Gemini models"); `claude` = opus and sonnet ("Claude and GPT models", one shared group). `howl agy quota` prints a model group only while it has usage in the current window; a group it does not print counts as available, so a pane can still stop on a quota error: that is what `pick --out` is for (§ 3). claude (the root pane and its subagents) loads skills from `~/.claude/skills` or the howls plugins, project skills from `<repo>/.claude/skills`.
 
 ## 3. Choosing provider + account + model
 
 Quota decides, never you: before every agent start (a new pane, a restart, a model switch, an account switch) run `ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh pick <gemini|claude> --root <ROOT>` and use the provider + account of its last line. `pane.sh open --pick <group>` runs the same check again and refuses any other account.
 
-`pick` walks `fallback` in order and, inside a provider, `accounts.<provider>` in order (`auto` = the order of `hag list` / `hcx list`); it moves to the next provider only when EVERY account of the current one is out, and skips a provider without its CLI or account tool. Output: `out: <provider> <account> <reason>` lines, then one last line `PROVIDER=agy ACCOUNT=<a>` | `PROVIDER=codex ACCOUNT=<a>` | `PROVIDER=claude ACCOUNT=subagent` | `PROVIDER=none` (exit 2).
+`pick` walks `fallback` in order and, inside a provider, `accounts.<provider>` in order (`auto` = the order of `howl agy list` / `howl gpt list`); it moves to the next provider only when EVERY account of the current one is out, and skips a provider without its CLI or account tool. Output: `out: <provider> <account> <reason>` lines, then one last line `PROVIDER=agy ACCOUNT=<a>` | `PROVIDER=codex ACCOUNT=<a>` | `PROVIDER=claude ACCOUNT=subagent` | `PROVIDER=none` (exit 2).
 
 1. Group of the work: `claude` (agy opus / sonnet) for a `tester-k` pane and for planning a `hard` task; `gemini` (agy flash) for everything else (tiers `easy` / `medium`, coding a `hard` task, `devops`).
 2. `PROVIDER=agy|codex` → a pane on that account, model `models.<provider>.<tier>` (a `tester-k` pane: `models.<provider>.tester`; agy planning a `hard` task: the first model of `models.agy.hard`).
@@ -63,7 +63,7 @@ bash install.sh --main agy --workers codex,claude --scope project   # <repo>/.ag
 bash install.sh --status                                            # what is installed, duplicates, drift
 ```
 
-- agy reads the folders listed in `~/.gemini/config/skills.json` (`install.sh` adds `~/.agents/skills`); `~/.gemini/config` is shared by every `hag` account, `~/.agents/skills` by codex through `hcx`; claude subagents read `~/.claude/skills` like the root pane.
+- agy reads the folders listed in `~/.gemini/config/skills.json` (`install.sh` adds `~/.agents/skills`); `~/.gemini/config` is shared by every `howl agy` account, `~/.agents/skills` by codex through `howl gpt`; claude subagents read `~/.claude/skills` like the root pane.
 - Claude may instead use the howls plugins from the marketplace; never both, or every skill is listed twice.
 - Project skills made by `pm-evolve` (`<core>-x-*`, `<role>-x-*`): real copy in `<repo>/.agents/skills/<name>/` + symlink `<repo>/.claude/skills/<name>` → every provider loads them. Worktree `<ROOT>/.howl/.wt/<slug>-dev-k` checks out both folders.
 - Every pane and subagent sees the whole howls-team set (no per-role filter): the brief names the role's skill, `worker.md` forbids the others.
@@ -73,4 +73,4 @@ bash install.sh --status                                            # what is in
 
 `--cmd` runs in the user's interactive shell (zsh), so the user's aliases and functions apply: `codex`, `agy` may be wrapped (extra flags, a forced account). Always call `command <cli>` to run the real binary with the flags of § 2 and the account just set by `eval`.
 
-Accounts are chosen per pane with `hag` / `hcx` only. Never use `orca account select`: it selects per host (it changes the user's own default for every later launch), not per pane, and does not rotate on exhausted quota.
+Accounts are chosen per pane with `howl` only. Never use `orca account select`: it selects per host (it changes the user's own default for every later launch), not per pane, and does not rotate on exhausted quota.
