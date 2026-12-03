@@ -2,6 +2,13 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [2.0.1] - 2026-12-03
+
+### Fixed
+
+- Cấm agy headless đủ mọi mode: ngoài `-p` / `--print` / stdin, nay cấm cả `--prompt`, `-i` / `--prompt-interactive`, `--input-format` / `--output-format`, `agy acp`. agy chỉ chạy bằng agy CLI trong pane (hoặc app Antigravity), brief gõ vào ô chat.
+- `pane.sh open` từ chối `--cmd` chạy agy headless (chặn trước mọi lệnh Orca, không đổi JSON shape nên không chạy lại round-trip Orca); `--self-check` thêm 6 case (53 filter).
+
 ## [2.0.0] - 2026-11-26
 
 ### Changed

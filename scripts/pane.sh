@@ -151,6 +151,12 @@ pick_quota() { # see the header: the provider + account with quota for the work'
   done
   echo "PROVIDER=none"; return 2
 }
+agy_headless() { # <start command> → 0 when it runs agy outside its chat box (banned: briefs go in with pane.sh send)
+  # ponytail: string match on the PM's own --cmd, not a shell parser
+  case " $1 " in *" agy "*|*"/agy "*) ;; *) return 1 ;; esac
+  case " $1 " in *" -p "*|*" --print"*|*" --prompt"*|*" -i "*|*" --input-format"*|*" --output-format"*|*" acp "*|*"|"*|*"<"*) return 0 ;; esac
+  return 1
+}
 clear_known() { # <agentIdentity> → 0 when K_CLEAR works for that agent
   case "$K_CLEAR_AGENTS" in *" ${1:-none} "*) return 0 ;; esac; return 1
 }
@@ -170,6 +176,7 @@ open_pane() {
     shift 2
   done
   [ -n "$cwd" ] && [ -n "$cmd" ] && [ -n "$title" ] || die "open: --cwd, --cmd and --title are required"
+  agy_headless "$cmd" && die "open: agy headless is banned (-p/--print/--prompt, -i, --input/--output-format, acp, stdin); start the agy CLI plain and hand the brief over with 'pane.sh send'"
   if [ -z "$nowait" ]; then   # an agent pane runs only the provider + account that quota picks
     [ -n "$want" ] || die "open: an agent pane needs --pick gemini|claude (quota picks provider + account)"
     picked=$(pick_quota "$want" ${root:+--root "$root"}); rc=$?
@@ -441,6 +448,17 @@ self_check() {
   m muse-402         muse-exec-402.jsonl        1 ""             provider:quota
   m muse-failed      muse-exec-failed.jsonl     1 ""             error
   m muse-timeout     muse-exec-ok.jsonl         0 "STATUS: done" timeout 1
+  a() { # a <yes|no: agy_headless> <start command>
+    local got=no; agy_headless "$2" && got=yes
+    [ "$got" = "$1" ] || { echo "fail agy-headless '$2': got $got, want $1"; exit 1; }
+    n=$((n + 1))
+  }
+  a no  'eval "$(howl agy env main)" && command agy --model m --dangerously-skip-permissions --add-dir /r/.howl'
+  a no  'eval "$(howl gpt env w)" && command codex -m m --dangerously-bypass-approvals-and-sandbox'
+  a yes 'eval "$(howl agy env main)" && command agy -p "do it"'
+  a yes 'command agy --prompt-interactive "do it"'
+  a yes 'cat brief.md | command agy'
+  a yes 'command agy acp'
   [ "$n" -gt 0 ] || { echo "self-check: no fixtures in $fx"; exit 1; }
   echo "self-check: ok ($n filters)"
 }

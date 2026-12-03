@@ -3,7 +3,7 @@ name: pm-orca
 description: 'PM role on Orca: Claude plans and writes the documents in plan mode (one gate: approving the plan), then agy / codex worker panes of one Orca tab and headless muse runs execute the tasks (claude subagents when all three are out of quota); Claude re-verifies every result and merges it. Also serves as the execution channel when pm-orchestrate chooses `executor: pm-orca`. Use for "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev". Requires the Orca app, the `orca` CLI and a claude root pane. Not for: Orca''s own `orchestration` skill.'
 argument-hint: <feature to build>
 metadata:
-  version: "2.0.0"
+  version: "2.0.1"
 ---
 
 # pm-orca
@@ -76,7 +76,7 @@ Provider order, accounts, models by tier: `<ROOT>/.howl/orca.yaml` ([providers.m
 7. **Carry decided constraints forward.** A fact settled in an earlier task or by the user goes to `## Decisions` and is restated in every later brief it touches.
 8. `board.md` is your memory: update every table in ONE tool call after each event. Lost context → read `board.md`, `plan.md`, `team.env`.
 9. Never wait on side work: review, test and deploy run in parallel. Shell variables do not survive between Bash calls: literal values from `team.env`.
-10. Role boundary: a brief assigns only its role's work; a tester never gets a source path. agy only in a pane: open the agy CLI and type the brief into its chat box (`pane.sh send`); never run agy headless (providers.md § 2).
+10. Role boundary: a brief assigns only its role's work; a tester never gets a source path. agy only in a pane: open the agy CLI and type the brief into its chat box (`pane.sh send`); never run agy headless (no `-p`, `-i`, `acp`, stdin; `pane.sh open` refuses them; providers.md § 2).
 11. Interrupt the user only for the plan gate, `NEED_INPUT`, scope changes, dialogs on the ask list (orca-ops.md § 3), escalations. Progress: 1–3 lines per wave and per batch round. "handoff" / "pause" from the user = update `board.md` and stop; never move the PM role to another agent.
 
 ## Phase 0 — Setup

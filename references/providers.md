@@ -32,7 +32,7 @@ models:                                # tier → model (a list = order to try o
 | Global skills | folders in `~/.gemini/config/skills.json` (→ `~/.agents/skills`) | `~/.agents/skills` | `~/.agents/skills` |
 | Project skills | `<repo>/.agents/skills` | `<repo>/.agents/skills` | `<repo>/.agents/skills` |
 
-agy runs only as an interactive pane: start the CLI with the command above and hand every brief over with `pane.sh send` (typed into its chat box, like a user). Never run agy headless (`--print`, `-p`, piped stdin, any one-shot mode).
+agy runs only interactively: the agy CLI in an Orca pane (or the Antigravity app), every brief typed into its chat box like a user (`pane.sh send`). Never run agy headless: no `-p` / `--print` / `--prompt`, no `-i` / `--prompt-interactive` (prompt passed as an argument), no `--input-format` / `--output-format`, no piped or redirected stdin, no `agy acp`, no other one-shot mode. `pane.sh open` refuses an agy `--cmd` with any of them.
 
 agy model groups: `gemini` = every Gemini model; `claude` = opus + sonnet (one shared group). A group `howl agy quota` does not print counts as available, so a pane can still stop on quota: that is what `pick --out` is for. muse's built-in git skill forbids commits unless told: `worker.md` tells it to commit.
 
