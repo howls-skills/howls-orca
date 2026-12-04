@@ -13,11 +13,11 @@ pane.sh pick <gemini|claude> --root <ROOT> [--out <provider>[:<account>[:<minute
 pane.sh send [--clear] <H> "Read <TEAM>/worker.md, then execute brief <TEAM>/briefs/T-03.md" <AGENT_TIMEOUT_MS> <TEAM>/reports/T-03.md
 #   RESULT=idle (0) · blocked:<reason> (3) · timeout (4) · not-started (5) · provider:quota|capacity (6) · error (1), then PANE=<H>
 #   RESULT=blocked:clear: not cleared, prompt NOT sent (§ 3)
+
 # muse (headless, never a pane; `open` refuses it) — same background rule; events in <output-file>.muse.jsonl
 pane.sh exec muse --account <a> --cwd <WT> --prompt-file <TEAM>/briefs/T-03.prompt [--model <m>] [<timeout-ms>] <TEAM>/reports/T-03.md
 #   RESULT=idle (0) · timeout (4) · provider:quota (6, account already marked out → pick again) · error (1), then PANE=muse:<a>
-#   Never type `/clear` or any slash command yourself with `orca terminal send … --enter`: Orca takes it for a prompt that
-#   starts no turn and answers not-started for that pane from then on
+
 # Results handled together — still ONE background command; read the RESULT lines, `wait` always exits 0
 export ORCA=<ORCA>; bash "<SKILL_DIR>/scripts/pane.sh" send <H1> "<prompt>" <ms> <file1> & bash "<SKILL_DIR>/scripts/pane.sh" send <H2> "<prompt>" <ms> <file2> & wait
 
@@ -41,59 +41,68 @@ orca terminal send --terminal <H> --interrupt --json       # ctrl+c
 orca ports --worktree path:<ROOT> --json
 ```
 
-Quit an agent to the shell: `orca terminal send --terminal <H> --text "/exit" --enter --json` (or repeated `--interrupt`), then read `--screen` until the shell prompt shows.
+Quit an agent to the shell: `orca terminal send --terminal <H> --text "/exit" --enter --json` (or repeated `--interrupt`), then read `--screen` until the shell prompt shows. Never type `/clear` via `orca terminal send … --enter` (Orca treats slash commands sent as prompts as non-starting turns); always use `pane.sh send --clear`.
 
 ## 2. Wait on events, never poll
 
 `pane.sh send` waits only once Orca reports the turn started. Record each background command in `## Background` of `board.md`. When it exits:
-- `idle` → read the output file, then § 4.
-- `not-started` → do NOT send again; read the screen first.
+- `idle` → read the output file, then § 4 (for dev/devops code tasks) or verify files exist (for `ba` / `reviewer` / `tester`).
+- `not-started` → read the screen first before sending anything.
 - `blocked:<reason>` → § 3.
 - `provider:quota|capacity` → providers.md § 3.
-- `timeout` → read `--screen`. Still working → run `orca terminal wait --terminal <H> --for tui-idle --timeout-ms <AGENT_TIMEOUT_MS> --json` in the background (no new `send`). Two timeouts in a row on one task → tell the user.
-- Idle but no `STATUS:` line → read the screen, then plain `send` "Status of <ID>? Write the file if you are done". Never restart the brief.
+- `timeout` → read `--screen`. Still working → background `orca terminal wait --terminal <H> --for tui-idle --timeout-ms <AGENT_TIMEOUT_MS> --json` (no new `send`). Two timeouts in a row on one task → ask the user.
+- Idle without a fresh `STATUS:` line → read the screen, then plain `send` `"Status of <ID>? Write the file if you are done"`.
 
 ## 3. Incidents
 
-- **Every dialog: read `--screen` FIRST** (`--limit 60` when the pane is small); never press Enter in a loop or before reading.
-- You MAY answer: trusting `<ROOT>`, `<ROOT>/.howl`, `<ROOT>/.howl/.wt/<slug>-*` (agy / codex preselect "Yes" → bare Enter); deploying to and calling the **test** environment at `envs.test` when devops / tester is on; routine permissions inside the brief's scope (read, edit in scope or `<TEAM>`, tests / lint / build, `git status/diff/log/add/commit`, merges between `feat/<slug>*`, lockfile-frozen installs).
-- You MUST ask the user (leave the state as is): a dependency or lockfile change; network beyond lockfile installs and the test environment; `git push`, `reset --hard`, `rebase`, force; `rm -rf` or mass deletion; files outside the project and its worktrees; deleting a branch other than `branch -d` of side branches at cleanup; CI or infrastructure; secrets, auth, prod; hook trust; CLI updates; anything you are unsure of.
-- `blocked:agent_prompt_blocked`: a dialog stopped the prompt. Answer it per the lists above, then hand over again. The prompt already sits in the input box → do NOT resend: one bare Enter, confirm the turn started, background `orca terminal wait … --for tui-idle`.
-- `blocked:clear`: still working → the brief is not finished, wait (§ 2); a dialog → answer it; then `send --clear` again. Repeats, or the provider has no clear command → close the pane, open a new one on the same model.
-- `blocked:agent-trust-workspace` → may-answer list; then `orca terminal wait … --for tui-idle --timeout-ms 60000`.
-- `blocked:agent-sign-in-prompt` at start: usually clears in seconds; `wait` once more; a real login → ask the user.
-- `blocked:agent-update-prompt` (default "Update now"): do NOT press Enter; send the number of "Skip", read again.
-- `blocked:agent-hooks-review-prompt`, `blocked:agent-interactive-prompt` beyond a plain "Press enter to continue" → ask the user.
-- `send` error or lost reply: NEVER resend blindly; repeat with `--retry-request <requestId>`; no id → read the screen.
-- `pane.sh open` "no handle" with the anchor `orphaned: true`: the tab is not mounted. Ask the user to bring the run's tab on screen, then `pane.sh find <anchor Key>`; `live` → open again.
-- Watchdog prompt "The last turn ended on an API error": read `board.md`, `plan.md`, `team.env`, check each `## Background` row, continue.
-- `terminal_handle_stale` or a command failing midway (Orca quit / restarted): `orca status --json`; not running → `orca open --json`; then `pane.sh find <Key>` per open pane: `live` → use the new handle, rerun the wait (no new `send`); `orphaned` with a brief running → keep it, rerun the wait, ask the user to show the tab; `orphaned` idle → close it, open a new pane; `lost` → open a new pane. Never send to both an old and a new handle.
-- Orca quits repeatedly, or a worker hangs on "Running command…" → stop dispatching, tell the user.
-- Agent died, pane at a shell prompt: `pane.sh pick` → agy / codex → send the start command (providers.md § 2) into that pane, relabel, wait for idle; `PROVIDER=claude` → close the pane, subagent. Pane gone → open a new split (SKILL.md § 0.3). Resend `worker.md` + the brief; note it on the board.
-- Start command reports a flag error → it ran through an alias: always `command <cli>`.
-- Tester `NEED_INPUT` for a test account → ask the user, write `<ROOT>/.howl/tester/.env` mode `0600`, add it to `.gitignore`, hand over again. Login / OTP / captcha fails → ask the user to log in by hand in the tester's browser tab.
-- Worker lacks the named skill → plain `send` "Read <the brief's file: path> and follow it"; give the user the install command (providers.md § 5).
-- agy cannot read `<ROOT>/.howl` despite `--add-dir` → copy the needed files into `<worktree>/.howl/orca/<slug>/` (git-excluded) and point the brief there.
-- Lint / test at `<ROOT>` also scan `.howl/.wt/` → run them inside the worktree; changing a tool's ignore list → ask the user.
+- **Read `--screen` first on every dialog** (`--limit 60` for small panes) before sending any key.
+- **Auto-answer allowed**: trusting `<ROOT>`, `<ROOT>/.howl`, `<ROOT>/.howl/.wt/<slug>-*` (agy / codex preselect "Yes" → bare Enter); deploying to and calling `envs.test` when devops / tester is on; routine permissions within brief scope (read, edit in scope or `<TEAM>`, tests / lint / build, `git status/diff/log/add/commit`, merges between integration/side branches, lockfile-frozen installs).
+- **Ask the user (stop, leave state intact)**: dependency or lockfile changes; network beyond lockfile installs and `envs.test`; `git push`, `reset --hard`, `rebase`, force; `rm -rf` or mass deletion; files outside the project and worktrees; deleting branches other than `branch -d` of merged side branches at cleanup; CI or infra; secrets, auth, prod; hook trust; CLI updates; anything uncertain.
+- `blocked:agent_prompt_blocked`: answer per the lists above. If the prompt already sits in the input box, send one bare Enter, confirm turn start, and background `orca terminal wait … --for tui-idle`.
+- `blocked:clear`: if still working → wait (§ 2); if dialog → answer, then retry `send --clear`. Repeats or unsupported agent → close the pane and open a fresh one on the same model.
+- `blocked:agent-trust-workspace` → auto-answer, then `orca terminal wait … --for tui-idle --timeout-ms 60000`.
+- `blocked:agent-sign-in-prompt` at start: wait once more (often clears in seconds); real login → ask the user.
+- `blocked:agent-update-prompt` (default "Update now"): send the menu number for "Skip" (not Enter), then re-read screen.
+- `blocked:agent-hooks-review-prompt` or interactive prompts beyond "Press enter to continue" → ask the user.
+- `send` error or lost reply: repeat with `--retry-request <requestId>`; no id → read the screen.
+- `pane.sh open` "no handle" with orphaned anchor: ask the user to focus the tab, then `pane.sh find <anchor Key>`; once `live`, retry `open`.
+- Watchdog prompt (`[pm-watchdog]`): read `board.md`, `team.env` (+ ledger / `plan.md`), check `## Background` rows, continue.
+- `terminal_handle_stale` or Orca restart: `orca status --json` (start with `orca open --json` if down), then `pane.sh find <Key>` per open pane: `live` → update handle and rerun wait; `orphaned` running → keep, rerun wait, ask user to focus tab; `orphaned` idle / `lost` → open a new pane.
+- Agent exited to shell: `pane.sh pick` → pane provider: restart in same pane, relabel, wait for idle; `claude` → close pane and use subagent. Resend `worker.md` + brief.
+- Flag error on start → ensure `command <cli>` bypasses shell aliases.
+- Tester `NEED_INPUT` for test credentials → ask user, write `<ROOT>/.howl/tester/.env` (`chmod 600`), add to `.gitignore`, resume. OTP / captcha / SSO → let user sign in manually in that Orca browser tab.
+- Worker lacks named skill → plain `send` `"Read <the brief's file: path> and follow it"`; give user the install command (providers.md § 5).
+- agy cannot read `<ROOT>/.howl` despite `--add-dir` → copy needed files into `<wt>/.howl/orca/<slug>/` (git-excluded) and point the brief there.
 
-## 4. After DONE: verify, then merge
+## 4. After DONE: verify & merge via `sonnet` merger subagent
 
-Never trust the report. One Bash command:
-1. `git -C <wt> status --short` clean; `git -C <wt> diff --stat feat/<slug>...HEAD` touches only `May edit` files; no lockfile / new dependency.
-2. Rerun the brief's Verify gates yourself inside the worktree; exit codes must match the report.
-3. Report has the mandatory lines of templates.md § 1 and a `skills:` line naming the core skill's `SKILL.md`; missing → plain `send` to redo that part.
-4. Unasked design decisions in the diff → note them for the user (SKILL.md principle 5).
-5. Green → `git -C <ROOT> merge --no-ff <side branch>` into `feat/<slug>`, rerun the unit tests. Conflict or red → `git merge --abort`, a fix brief to the same pane.
+Keep verification logs and git diffs out of the PM's context window. For every completed `dev` / `devops` code task, dispatch ONE Claude `Agent` subagent (`subagent_type: general-purpose`, `model: sonnet`, `name: merger-<ID>`). Serialize mergers (at most one active merger on `<ROOT>` at a time; worker panes continue coding in parallel worktrees).
 
-Out of scope → no merge, a fix brief. Signs of anything on the ask list of § 3 → stop dispatching to that worker, tell the user. A tester / review output: check its files exist and its counts add up before moving a batch. No dialog stops a wrong command: the brief, `worker.md` and this check are the only limits.
+Give the `merger` subagent: `<ROOT>`, `<WT>`, `<side branch>`, `<INTEGRATION>` branch, `May edit` paths, the task's targeted `Verify` command (plus fast `typecheck` if applicable), and `<TEAM>/reports/<ID>.md`. The `merger` executes in order:
+1. Check `git -C <WT> status --short` is clean; `git -C <WT> diff --stat <INTEGRATION>...HEAD` stays strictly within `May edit` with no unapproved dependency / lockfile edits or secrets.
+2. Check `<TEAM>/reports/<ID>.md` contains the mandatory report lines and a `skills:` line naming the core skill's `SKILL.md`, and extract any `Unasked decisions`.
+3. Re-run the task's **targeted `Verify` command** inside `<WT>` (never the whole repo test suite on every slice); confirm exit code matches the report.
+4. Merge in `<ROOT>`: `git -C <ROOT> merge --no-ff <side branch>` into `<INTEGRATION>`. On conflict → `git -C <ROOT> merge --abort` and return `CONFLICT: <files>`.
+5. Run the targeted test + `typecheck` on `<INTEGRATION>` to verify the merged tip is green. On failure → `git -C <ROOT> reset --merge HEAD~1` (only if merge commit was just created locally) or report `RED` so PM sends a fix brief.
+6. Return **≤12 lines** verbatim to PM:
+   - `STATUS: MERGED <short-sha>` | `STATUS: REJECTED — <reason>` | `STATUS: CONFLICT — <files>`
+   - Commands + exit codes (targeted verify, merge, post-merge check)
+   - `skills:` verified · `unasked decisions:` list (or `none`)
+
+**PM actions on merger return:**
+- `MERGED` → mark task `MERGED`/`done`, surface any unasked decisions to the user, and immediately dispatch newly unblocked frontier tasks.
+- `REJECTED` (out of scope, missing report lines, failed verify) or `CONFLICT` → plain `send` a concise fix brief to the same dev pane (on conflict, instruct `git merge <INTEGRATION>` first).
+- Signs of ask-list actions (§ 3) → stop dispatching that worker and inform the user.
+- **Full test suite + C1 ≥ 90% coverage gate** runs **ONCE** on `<INTEGRATION>` after all dev tasks (and integration review fixes) are merged, via `dev-review check`.
+- **Non-code tasks (`ba`, `reviewer`, `tester`)**: PM checks the output files exist, expected counts / `STATUS: DONE` match, and (for `ba`) no git commits or edits outside `.howl/ba/` were made (`git -C <ROOT> status --short`).
 
 ## 5. Closing panes and cleaning up
 
-A role with no work left: steps 1–2 for that pane only. End of run (after the last merge is green; a failed merge → no cleanup), real values from `team.env` and `board.md`:
+Close a pane as soon as its role has no work left (`ba` closes right after Gate 1 approval): steps 1–2 for that pane only. At run end (only after the final integration check is green), using literal values from `team.env` and `board.md`:
 
-1. `git -C <wt> status --short` per `<ROOT>/.howl/.wt/<slug>-*`; uncommitted changes → tell the user, skip that worktree.
-2. Close exactly the panes marked `open` (`orca terminal close --terminal <H> --json`), mark them `closed`; an `agent:<name>` row is just marked. Stop the watchdog background task.
-3. `git worktree remove <wt>` each; refused → give the user the error verbatim, NEVER `--force`.
-4. `git -C <ROOT> branch -d <side branch>` whose worktree is gone; never `-D`; unmerged → keep, tell the user.
-5. Keep `feat/<slug>` and `<TEAM>`; merging into `<BASE>` and pushing are the user's.
-6. `## Decisions`: `worktree: removed n / kept n (reason)`, side branches deleted / kept.
+1. Check `git -C <wt> status --short` for every `<ROOT>/.howl/.wt/<slug>-*`; skip and report any dirty worktree.
+2. Close each pane marked `open` (`orca terminal close --terminal <H> --json`) and mark `closed`; mark `agent:<name>` rows closed; stop the watchdog background task.
+3. Run `git worktree remove <wt>` for each clean worktree (never `--force`; report any error verbatim).
+4. Run `git -C <ROOT> branch -d <side branch>` for removed worktrees (never `-D`; keep and report unmerged branches).
+5. Keep `<INTEGRATION>` (`feat/<slug>`) and `<TEAM>`; merging into `<BASE>` and pushing belong to the user.
+6. Record in `## Decisions` / ledger: `worktree: removed n / kept n (reason)`, side branches deleted / kept.

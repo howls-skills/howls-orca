@@ -1,53 +1,59 @@
 # PM file templates
 
-Replace every `<...>`, absolute paths. `<TEAM>` = `<ROOT>/.howl/orca/<slug>`. SRS / design shapes belong to `ba-srs` / `ba-design`; bug and fix batch formats to `tester-run` / `dev-bugfix`. Keys are fixed English; values and worker documents follow `DOC_LANG`.
+Replace every `<...>` with absolute paths. `<TEAM>` = `<ROOT>/.howl/orca/<slug>`. SRS / design shapes belong to `ba-srs` / `ba-design`; bug and fix batch formats to `tester-run` / `dev-bugfix`. Keys stay English; values and worker documents follow `DOC_LANG`.
 
 ## 1. Brief — `<TEAM>/briefs/<ID>.md` (≤ 15 lines)
 
-The worker cannot see your context: fill every key; restate every decided constraint it touches (SKILL.md principle 7).
+Workers start with a clean context: point at files rather than copying content, and include every decided constraint the brief touches.
 
 ```markdown
 # Brief <ID> → <pane label>
-- Role: <dev | tester | devops> · Skill: <skill> · file: <SKILL.md path from <TEAM>/skills.tsv>
+- Role: <ba | dev | tester | devops> · Skill: <skill(s)> · file: <SKILL.md path(s) from <TEAM>/skills.tsv>
 - Goal: <one sentence: the outcome>
-- Current state: <what exists now: file:symbol entry points, earlier tasks merged, decided constraints> (tester: behaviour only)
-- Change: <the task row verbatim + what exactly to do | the bug batch rows | the feature to test>
+- Current state: read <TEAM>/context.md · <earlier tasks merged / decided constraints> (tester: behaviour only, no context.md)
+- Change: <the task row verbatim | BA scope + Step 0.5 answers | review range + axis | bug batch rows | feature to test>
 - May edit: <paths> · Must not edit: <paths> · Worktree / branch: <path> / <branch | none>
 - Sources: <ROOT>/.howl/ba/srs/<slug>.md §<n> · <ROOT>/.howl/ba/design/<slug>.md §<n> | none
-- App: <test URL | local command> · Browser: <orca (profile <id>) | playwright>   (tester, runtime reproduction only)
-- Prepare: <git merge feat/<slug> | nothing>
-- Verify: <real gate commands> · report lines: <the ID table's lines>
+- App: <test URL | local command> · Browser: <orca (profile <id>) | playwright>   (tester or runtime bug repro only)
+- Prepare: <git merge <INTEGRATION> | nothing>
+- Verify: <fast targeted test + typecheck command> · report lines: <the ID table's lines>
 - Output: <TEAM>/<reports|reviews>/<ID>.md — files · commands + exit codes · unasked decisions · open questions with `Recommended:` · last line STATUS: DONE | BLOCKED — <reason> | NEED_INPUT — <question>
 ```
 
 | ID | Pane | Skill | When | Notes / report lines |
 |---|---|---|---|---|
-| `T-nn` | dev-k | `dev-implement` | every task | `TEST-FIRST:`, `COVERAGE:`, `C1: <n>% \| statement-only` |
-| `REVIEW-T-nn` | dev-k, provider ≠ coder | `dev-review review` | tier `hard` only | cwd `<ROOT>`, read-only; reviews `git diff <merge-base>..<merge commit>` + the T-nn report; findings `block` / `nit` |
-| `FIX-NN` | the dev-k that coded the task | `dev-bugfix batch bug-NN` | tester bugs | writes `.howl/dev/fixes/fix-NN.md` (`answers: bug-NN`); regression test line |
-| `TC-<module>` | tester-k | `tester-testcase` | tester on | level from the Team line; SRS + design only |
-| `RUN-<feature>` | tester-k | `tester-run`, `tester-evidence` | tester on | App + Browser; bug batch `bug-NN` assigned by you |
-| `RETEST-NN` | the tester-k that ran `RUN` | `tester-run retest fix-NN` | tester on | updates the bug batch status |
-| `REPORT` | tester-1 | `tester-report` | tester on | acceptance verdict |
-| `OPS-PIPE` | devops | `devops-pipeline` | devops on | gates lint / build / unit + C1 |
-| `OPS-ENV`, `OPS-DEPLOY-<feature>` | devops | `devops-deploy`, `devops-monitor` | devops on | test environment only |
-| `DOCS` | dev-k | `dev-docs` | optional | cwd `<ROOT>`, CHANGELOG `[Unreleased]` |
+| `BA-<slug>` | `ba` (`auto-neon`) | `ba-srs`, optional `ba-design`, `ba-ui` | before Gate 1 (when BA docs needed) | cwd `<ROOT>`, writes `.howl/ba/*` drafts only, **no commit**; M/CRUD single-module writes 1 SRS with inline `## Technical notes & Test seams` (+ `DESIGN.md` diff if UI); L writes SRS + Design (+ `DESIGN.md` diff); returns counts + open questions with `Recommended:` |
+| `T-nn` | `dev-k` | `dev-implement` | every code task | vertical slice; targeted `Verify` command; no `.howl/dev/plans/` file; `RED:` / `GREEN:` (vertical) lines; commits on worktree branch |
+| `REVIEW-SPEC` | reviewer 1 (parallel) | `dev-review review --axis spec` | after all dev tasks merge | cwd `<ROOT>`, read-only; `git diff <BASE>...<INTEGRATION>` vs SRS, Design, `DESIGN.md`; **≤400 words**; findings `block` / `nit` |
+| `REVIEW-STD` | reviewer 2 (parallel) | `dev-review review --axis standards` | after all dev tasks merge | cwd `<ROOT>`, read-only; `git diff <BASE>...<INTEGRATION>` vs repo standards, `security.md`, Fowler smell baseline; **≤400 words** |
+| `REVIEW-T-nn` | `dev-k`, provider ≠ coder | `dev-review review` | optional, `hard` contract task only | cwd `<ROOT>`, read-only; `git diff <merge-base>..<merge commit>` |
+| `REVIEW-FIX-01` | `dev-k` | `dev-implement` | when `REVIEW-SPEC` / `REVIEW-STD` have `block` | 1 dev fixes all `block` findings in one pass, commits on worktree branch → `merger` |
+| `FIX-NN` | owning `dev-k` | `dev-bugfix batch bug-NN` | tester bugs | writes `.howl/dev/fixes/fix-NN.md` (`answers: bug-NN`); regression test line |
+| `TC-<module>` | `tester-k` | `tester-testcase` | tester on | level from `Team:` (`happy` uses fast-path); SRS + design only |
+| `RUN-<feature>` | `tester-k` | `tester-run`, `tester-evidence` | tester on | App + Browser; bug batch `bug-NN` assigned by PM |
+| `RETEST-NN` | same `tester-k` | `tester-run retest fix-NN` | tester on | updates bug batch status |
+| `REPORT` | `tester-1` | `tester-report` | tester on | acceptance verdict |
+| `OPS-PIPE` | `devops` | `devops-pipeline` | devops on | gates lint / build / unit + C1 |
+| `OPS-ENV`, `OPS-DEPLOY-<feature>` | `devops` | `devops-deploy`, `devops-monitor` | devops on | test environment only |
+| `DOCS` | `dev-k` | `dev-docs` | optional | cwd `<ROOT>`, CHANGELOG `[Unreleased]` + owned README sections |
 
-## 2. Plan — `<TEAM>/plan.md`
+## 2. Plan — `<TEAM>/plan.md` (standalone `pm-orca` only)
 
 ```markdown
 # Plan — <slug>
 Request: <the user's request, one line>
 Team: dev · tester: <off|happy|normal|carefully> · devops: <off|on>
-SRS: <path | none> · Design: <path | none>
+SRS: <path | none> · Design: <path | none> · Context: <TEAM>/context.md
 
-| ID | Role | Skill | Tier | Wave | Depends | May edit | Verify |
-|----|------|-------|------|------|---------|----------|--------|
-| T-01 | dev | dev-implement | medium | 1 | - | src/a/** | `npm test -- a` |
+| ID | Role | Skill | Tier | Depends | May edit | Verify (targeted) |
+|----|------|-------|------|---------|----------|-------------------|
+| T-01 | dev | dev-implement | medium | - | src/a/** | `pnpm test -- a` |
 
-Constraints: <decided facts every brief must carry>
+Constraints: <decided facts every brief carries>
 Out of scope: <...>
 ```
+
+Tasks run as a **Frontier DAG**: any task whose `Depends` are `MERGED` and whose `May edit` is disjoint from running tasks dispatches immediately (up to `MAX_PARALLEL`).
 
 ## 3. Config — `<TEAM>/config.md`
 
@@ -60,25 +66,27 @@ Out of scope: <...>
 
 ## 4. Board — `<TEAM>/board.md`
 
+When called by `pm-orchestrate`, keep **only `## Panes` and `## Background`** here (tasks, rulings and decisions live in `.howl/pm/runs/<slug>.md`).
+
 ```markdown
 # Board — <slug>
-Wave: <n> | Updated: <time>
+Updated: <time>
 
 ## Panes
 | Handle | Key | Label | Role | Provider | Model | Account | State |
 |--------|-----|-------|------|----------|-------|---------|-------|
-| <term_…> | <tabId>:<leafId> | dev-1 - agy <model> - <acct> | dev | agy | <model> | <acct> | open |
+| <term_…> | <tabId>:<leafId> | ba - agy <model> - <acct> | ba | agy | <model> | <acct> | open |
 
 ## Background
 | Task | Pane | Started | Timeout at | State |
 |------|------|---------|------------|-------|
 
-## Tasks
-| Task | Pane | Tier | Status | Fix round |
-|------|------|------|--------|-----------|
-Status: TODO → IN_PROGRESS → DONE → MERGED (out of scope / failed check → CHANGES)
+## Tasks (standalone pm-orca only)
+| Task | Pane | Tier | Depends | Status | Fix round |
+|------|------|------|---------|--------|-----------|
+Status: TODO → IN_PROGRESS → MERGED (failed verify / conflict → CHANGES)
 
-## Decisions (user answers, constraints, unasked worker decisions, provider switches, cleanup)
+## Decisions (standalone pm-orca only: user answers, constraints, unasked worker decisions, provider switches, cleanup)
 ```
 
-`Key` = the `KEY=` from `pane.sh open` (used by `pane.sh find` after an app restart). Pane state: open | closed. Background state: running | returned | timeout.
+`Key` = `KEY=` from `pane.sh open` (used by `pane.sh find` after an app restart). Pane state: `open | closed`. Background state: `running | returned | timeout`.

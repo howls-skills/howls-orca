@@ -1,163 +1,109 @@
 ---
 name: pm-orca
-description: 'PM role on Orca: Claude plans and writes the documents in plan mode (one gate: approving the plan), then agy / codex worker panes of one Orca tab and headless muse runs execute the tasks (claude subagents when all three are out of quota); Claude re-verifies every result and merges it. Also serves as the execution channel when pm-orchestrate chooses `executor: pm-orca`. Use for "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev". Requires the Orca app, the `orca` CLI and a claude root pane. Not for: Orca''s own `orchestration` skill.'
+description: 'PM role on Orca: Claude plans and gates, BA runs on an agy Neon pane, dev/tester/devops run on agy/codex panes or muse, Sonnet merger verifies and merges. Triggers: "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev".'
 argument-hint: <feature to build>
 metadata:
-  version: "2.0.1"
+  version: "3.0.0"
 ---
 
 # pm-orca
 
 Project override: when `.claude/skills/pm-orca-x-*/SKILL.md` exists in the project, read it first; its rules win over this file.
 
-You run in the root pane (claude) as PM: you plan, write the SRS / design, brief workers, verify and merge. You never write code or test cases, run the tester's tests or deploy. Workers (dev, tester, devops) run in split panes of ONE Orca tab per run (one `<slug>`); a new tab only for another slug. Panes are picked, opened and driven only through `<SKILL_DIR>/scripts/pane.sh` (`pick`, `open`, `send`, `find`, `anchor`, `watchdog`), the only place that parses Orca JSON. Never use `orca orchestration`, `orca agent launch`, `orca worktree create --agent` or `orca account select`.
+You run in the root pane (claude) as PM: clarify decisions, coordinate a shared exploration note, dispatch BA (`agy` Neon pane), gate the plan, dispatch Frontier DAG workers, delegate verify+merge to a `sonnet` merger, and report. Workers (`ba`, `dev`, `tester`, `devops`) run in split panes of ONE Orca tab per run (`<slug>`). Drive panes exclusively through `<SKILL_DIR>/scripts/pane.sh` (`pick`, `open`, `send`, `exec`, `find`, `anchor`, `watchdog`) and `<SKILL_DIR>/scripts/init.sh`.
 
-Read before the first `orca` command and on any timeout, block, dialog, dead agent or cleanup: [references/orca-ops.md](references/orca-ops.md). Providers, quota, accounts, skills: [references/providers.md](references/providers.md). Brief / plan / board formats: [references/templates.md](references/templates.md). `assets/worker.md` becomes `<TEAM>/worker.md` in Phase 0.
+Load on demand:
+- Before the first `orca` command or on incidents / merge / cleanup: [references/orca-ops.md](references/orca-ops.md).
+- Provider config, quota, accounts, subagents: [references/providers.md](references/providers.md).
+- Brief, plan, config, board shapes: [references/templates.md](references/templates.md).
 
-`<SKILL_DIR>` = this file's directory. `<TEAM>` = `<ROOT>/.howl/orca/<slug>` (briefs, reports, reviews, board). Role outputs (bug / fix batches, evidence, deploys) live under `.howl/<role>/` as each role's skill defines.
+`<SKILL_DIR>` = this file's directory. `<TEAM>` = `<ROOT>/.howl/orca/<slug>`. Role outputs live under `.howl/<role>/`.
 
 ## Request
 
 $ARGUMENTS
 
-Empty or not replaced → take the request from the user's message. Still unclear → ask before planning.
+Empty or unreplaced → read the request from the user's message. Still unclear → clarify before planning.
 
-## Flow
+## Flow (standalone)
 
-1. **Plan (the single gate).** Call `EnterPlanMode` (already in plan mode → use it). Survey: read small code yourself; a big or unknown repo → one `Explore` subagent with `model: sonnet`. The plan holds:
+1. **Explore & clarify.** Dispatch ONE `Explore` subagent (`model: sonnet`) to inspect `.howl/dev/project.md` and the touched area and write `<TEAM>/context.md` (≤120 lines: existing feature patterns, exact `file:line` entry points, test helpers, latest migration, UI tokens). Ask the user ONE numbered list of open decisions (each with `Recommended: <answer> — <reason>`, worded so "yes" accepts it).
+2. **Pre-gate setup + BA (when the change has business rules, roles, states, schema, API or UI).** Run `bash <SKILL_DIR>/scripts/init.sh --slug <slug>` (creates `<TEAM>`, `skills.tsv`, `worker.md`, `team.env`; leaves git branch unchanged). Open the `ba` pane (`--pick gemini`, model `models.<provider>.ba` = `auto-neon` on agy) and dispatch ONE consolidated brief `BA-<slug>` (templates.md § 1) with the user's answers and `<TEAM>/context.md`. Skip this step for S / pure mechanical changes.
+3. **Plan (the single gate).** Call `EnterPlanMode` with:
+   - Links to `.howl/ba/*` drafts written by the `ba` pane (plus any unresolved BA open questions, each with `Recommended:`).
    - `Team: dev · tester: off|happy|normal|carefully · devops: off|on` (default tester off, devops off).
-   - Task table `ID · role · skill · tier · wave · depends · May edit · Verify` ([templates.md](references/templates.md) § 2). Tiers: `easy` = mechanical, one or two files; `medium` = a feature or bug fix inside known patterns; `hard` = cross-module, schema / public API, concurrency, security. Tasks of one wave share no file.
-   - SRS content in the `ba-srs` shape only when the change has business states, roles or data rules; design content in the `ba-design` shape only when schema, API or module layout changes.
-   - `ExitPlanMode` = the gate. Rejected → revise, ask again.
-2. **Write files** after approval: `.howl/ba/srs/<slug>.md` and `.howl/ba/design/<slug>.md` (only when the plan has them), `<TEAM>/plan.md` (the approved plan verbatim, templates.md § 2).
-3. **Phase 0** (below), then `<TEAM>/config.md` and `<TEAM>/board.md` (templates.md § 3–4).
-4. **Waves.** Per wave, tasks whose `depends` are merged run in parallel up to `MAX_PARALLEL`: brief (templates.md § 1) → dispatch (§ Panes) → on return verify and merge (orca-ops.md § 4) into `feat/<slug>`. Tier `hard` task merged → one `REVIEW-T-nn` (`dev-review review`) on a pane of a provider different from the coder's; a `block` finding → a fix brief to the coder's pane.
-5. **Test and deploy (only when the Team line switches them on).** devops on → `OPS-PIPE`, `OPS-ENV`, then `OPS-DEPLOY-<feature>` once a feature is merged; devops off + tester on → a `--no-wait` pane `app - local` runs the app (URL: orca-ops.md § 1). Tester: `TC-<module>` at the start, `RUN-<feature>` when deployed → bugs → `FIX-NN` to the dev pane that coded the task → `RETEST-NN` to the tester that ran `RUN`. Fix loop ≤ 3 rounds per batch; round 3 opens a new pane one tier higher; still failing → ask the user. `REPORT` when every module is done.
-6. **Report + cleanup.** Merge every remaining side branch, rerun the gates on `feat/<slug>`, check `git log --oneline <BASE>..feat/<slug>` and `git diff --stat <BASE>...feat/<slug>`; clean up (orca-ops.md § 5); report ≤ 20 lines: files · verify commands + exit codes · tasks done · tests / bugs (tester on) · panes closed · worktrees removed / kept. Merge into `<BASE>`, push, tag and prod deploy only when the user says so.
+   - Vertical-slice task table `ID · role · skill · tier · depends · May edit · Verify` (templates.md § 2), where `Verify` is a fast targeted test command for that slice.
+   - `ExitPlanMode` = approval. Rejected → revise drafts and re-enter Plan mode.
+4. **Post-gate activation.** Close the `ba` pane, run `bash <SKILL_DIR>/scripts/init.sh --slug <slug> --branch` (or `--keep-branch` when staying on the current integration branch), and write `<TEAM>/plan.md`, `<TEAM>/config.md`, `<TEAM>/board.md` (templates.md § 2–4).
+5. **Frontier DAG execution.** Dispatch any task whose `depends` are `MERGED` and whose `May edit` does not overlap an `IN_PROGRESS` task, up to `MAX_PARALLEL`. Every brief carries `Current state: read <TEAM>/context.md` + pointers (never copies). On `RESULT=idle`, dispatch a `sonnet` `merger` subagent to verify targeted tests, check scope and merge into `{{INTEGRATION}}` (orca-ops.md § 4). Immediately dispatch newly unblocked frontier tasks.
+6. **Parallel 2-axis integration review & final check.** Once all dev tasks are merged, launch TWO parallel reviewers (`REVIEW-SPEC` ∥ `REVIEW-STD`, ≤400 words each) on `git diff <BASE>...<INTEGRATION>` (two parallel `opus` subagents or two panes on a provider other than the coder). Route all `block` findings into ONE fix brief `REVIEW-FIX-01` → `merger`. Then run ONE final `dev-review check` (full test suite + C1 ≥ 90% + lint + typecheck + build + parity). For a `hard` task whose contract blocks downstream slices, you may optionally run `REVIEW-T-nn` right after that task merges.
+7. **Test and deploy (only when switched on in `Team:`).** Start `TC-<module>` in parallel once Gate 1 passes (`happy` fast-path by default unless `normal`/`carefully`). DevOps on → `OPS-PIPE`, `OPS-ENV`, `OPS-DEPLOY-<feature>`; DevOps off + Tester on → `--no-wait` pane `app - local` (URL via `orca ports`). On `ready`, run `RUN-<feature>` → bugs → `FIX-NN` to the owning dev pane → `RETEST-NN` to the same tester (≤3 rounds; round 3 escalates tier). End with `REPORT`.
+8. **Report + cleanup.** Confirm `git log --oneline <BASE>..<INTEGRATION>` and `git diff --stat <BASE>...<INTEGRATION>`, clean up (orca-ops.md § 5), and print ≤20 lines: files · verify commands + exit codes · tasks done · review / tests / bugs · panes closed · worktrees removed / kept. Merging into `<BASE>`, pushing, tagging and prod deploy happen only on explicit user request.
 
 ## Called by pm-orchestrate
 
-When pm-orchestrate chose `executor: pm-orca`, it owns sizing, the plan, Gate 1, Gate 2 and the ledger (`.howl/pm/plans/<slug>.md`, `.howl/pm/runs/<slug>.md`). Then:
-- Skip Flow steps 1–2 (no own plan mode, no `plan.md`): briefs take tasks, tiers, waves and Team switches from pm-orchestrate's plan; `board.md` still holds Panes and Background; on resume or lost context read the ledger where this file says `plan.md`.
-- BA work stays in the root pane: write the SRS / design with `ba-srs`, `ba-design`, `ba-ui` when pm-orchestrate's step 1 asks.
-- Dev / Tester / DevOps steps run here unchanged: Phase 0, panes, briefs, clear rule, verify and merge (orca-ops.md § 4); no worker plan round.
-- Ledger: task line `doing (<pane label>)` before its brief goes out, `done` after merge + check.
-- End of the dev / test steps: clean up (orca-ops.md § 5), return a `### Return — orca <slug>` block (≤ 20 lines: files · verify commands + exit codes · tests / bugs · panes closed · worktrees) instead of the final report; pm-orchestrate continues with Gate 2.
+When `pm-orchestrate` chooses `executor: pm-orca`, it owns sizing, Step 0.5 questions, the task plan, Gate 1, Gate 2 and the run ledger (`.howl/pm/plans/<slug>.md`, `.howl/pm/runs/<slug>.md`):
+- **Before Gate 1**: run `init.sh --slug <slug>` (no branch switch), open the `ba` pane (`agy` `auto-neon`) and run `BA-<slug>` with Step 0.5 answers + `<TEAM>/context.md`; return the draft paths to `pm-orchestrate` for Gate 1.
+- **After Gate 1**: close the `ba` pane, run `init.sh --slug <slug> --branch` (or `--keep-branch`), then execute Flow steps 5–7 (Frontier DAG, `sonnet` `merger`, parallel 2-axis review, optional Tester / DevOps).
+- **Single source of state**: skip `plan.md`; `<TEAM>/board.md` holds ONLY `## Panes` and `## Background` (tasks, rulings and decisions live solely in `.howl/pm/runs/<slug>.md`).
+- **End of build/test**: clean up (orca-ops.md § 5) and return `### Return — orca <slug>` (≤20 lines); `pm-orchestrate` continues at Step 5 (Gate 2).
 
 ## Configuration
 
-`DOC_LANG`: Vietnamese for documents, English for code, comments, commits · `MAX_PARALLEL`: 3 (panes + subagents working at once) · `AGENT_TIMEOUT_MS`: 1200000 (20 minutes; past it → check the pane yourself).
-
-Provider order, accounts, models by tier: `<ROOT>/.howl/orca.yaml` ([providers.md](references/providers.md) § 1); never hard-code a model name. Gate commands: `.howl/config.yaml` `commands:` or detected from the repo; test environment: `.howl/config.yaml` `envs.test`; never guess.
+`DOC_LANG`: Vietnamese for documents, English for code, comments, commits · `MAX_PARALLEL`: 3 · `AGENT_TIMEOUT_MS`: 1200000 (20 min). Provider order, accounts and models: `<ROOT>/.howl/orca.yaml` (providers.md § 1). Gate commands and test envs: `.howl/config.yaml` or detected from repo.
 
 ## Panes
 
-| Pane | Model | Works in (agy: `--add-dir <ROOT>/.howl`) |
+| Pane | Model key | Works in (agy: `--add-dir <ROOT>/.howl`) |
 |---|---|---|
-| `dev-k` (mandatory) | the task's tier | `<ROOT>/.howl/.wt/<slug>-dev-k`, branch `feat/<slug>-dev-k`; `REVIEW-T-nn`, `DOCS`: `<ROOT>` |
-| `tester-k` (optional) | `tester` | `<ROOT>/.howl` (blackbox, never reads source) |
+| `ba` (when BA docs needed) | `ba` (`auto-neon`) | `<ROOT>` (read-only source; writes only `<ROOT>/.howl/ba/*` and report; no commits) |
+| `dev-k` (mandatory) | task's tier | `<ROOT>/.howl/.wt/<slug>-dev-k`, branch `feat/<slug>-dev-k`; `REVIEW-*`, `DOCS`: `<ROOT>` |
+| `tester-k` (optional) | `tester` | `<ROOT>/.howl` (blackbox; reads only `.howl/ba/*` and `.howl/tester/*`) |
 | `devops` (optional) | `medium` | `<ROOT>/.howl/.wt/<slug>-devops`, branch `feat/<slug>-devops` |
 
-- **Provider**: from `pane.sh pick` only (providers.md § 3). `PROVIDER=muse` → no pane: headless `pane.sh exec` (providers.md § 2). `PROVIDER=claude` → no pane: a subagent (providers.md § 6).
-- **Label**: `<role> - <provider> <model> - <account>`; the Panes table of `board.md` (handle + Key) is the source of truth, titles may be lost on an app restart.
-- **Skills**: each brief names its skill; the worker may load extra skills it needs and lists them on its `skills:` line.
-- **Clear rule (mandatory)**: a new brief that does not need the result of the pane's previous brief → `pane.sh send --clear`. Plain `send` (keep context) only for a direct continuation: a correction, a status question, the `FIX-NN` of the task the pane coded, the `RETEST-NN` of its own `RUN`. `RESULT=blocked:clear` after the screen check of orca-ops.md § 3, or a provider without a clear command → close the pane, open a new one on the same model. Never send a new brief onto old context.
-- **Lifecycle**: open when a task needs it (Phase 0.3) → brief → verified → the pane stays idle for the next brief of the same role and model. New pane only when every fitting pane is busy, another model / provider is needed (tier, review ≠ coder, escalation, quota) or the agent died. Close when the role has no work left in the run.
-- **Golden rule**: ONE writing agent per worktree; one fix batch has one writing dev. Size a brief for about 10 minutes of work; a brief that hits `AGENT_TIMEOUT_MS` was too big.
+- **Provider**: always pick via `pane.sh pick` (providers.md § 3). `muse` runs headless via `pane.sh exec`; `claude` runs as a subagent (providers.md § 6).
+- **Label**: `<role> - <provider> <model> - <account>`. The `Panes` table (`Handle` + `Key`) is the source of truth.
+- **Clear rule**: use `pane.sh send --clear` for every new brief that does not continue the pane's previous brief. Use plain `send` only for direct continuations (correction, `FIX-NN` of the pane's own task, `RETEST-NN` of its own `RUN`). On `RESULT=blocked:clear` (orca-ops.md § 3), close the pane and open a fresh one on the same model.
+- **Lifecycle**: open on demand → reuse while idle for same role/model → close as soon as the role finishes (`ba` closes right after Gate 1).
+- **Worktree isolation**: one writing agent per worktree; size each brief for ~10 minutes of work.
 
-## Principles (mandatory)
+## Principles
 
-1. Long instructions → a brief file `<TEAM>/briefs/<ID>.md`; the prompt is ONE sentence pointing at it. Briefs are self-contained: a cleared pane remembers nothing.
-2. The worker writes the brief's output file, last line `STATUS: DONE | BLOCKED — <reason> | NEED_INPUT — <question>`, and prints only that path.
-3. **No polling.** Every hand-over is ONE Bash command with `run_in_background: true` (orca-ops.md § 1); results you act on together share one command (`… & … & wait`). In between: no `terminal read / wait`, no `sleep`. A subagent is one `Agent` call; never poll it.
-4. **DONE is a claim.** Never trust the self-report: rerun the gates, read the diff, check the report lines and the `skills:` line yourself before merging (orca-ops.md § 4).
-5. **Surface, don't absorb.** A design decision the worker made that the brief did not ask for (new abstraction, changed interface, extra file, new dependency) → report it to the user; never keep it silently. Out of scope → no merge.
-6. **Stop for scope changes.** An SRS gap, a needed file outside every `May edit`, a new dependency, a task far over its tier → stop dispatching that part and ask the user; never widen a brief's mandate yourself.
-7. **Carry decided constraints forward.** A fact settled in an earlier task or by the user goes to `## Decisions` and is restated in every later brief it touches.
-8. `board.md` is your memory: update every table in ONE tool call after each event. Lost context → read `board.md`, `plan.md`, `team.env`.
-9. Never wait on side work: review, test and deploy run in parallel. Shell variables do not survive between Bash calls: literal values from `team.env`.
-10. Role boundary: a brief assigns only its role's work; a tester never gets a source path. agy only in a pane: open the agy CLI and type the brief into its chat box (`pane.sh send`); never run agy headless (no `-p`, `-i`, `acp`, stdin; `pane.sh open` refuses them; providers.md § 2).
-11. Interrupt the user only for the plan gate, `NEED_INPUT`, scope changes, dialogs on the ask list (orca-ops.md § 3), escalations. Progress: 1–3 lines per wave and per batch round. "handoff" / "pause" from the user = update `board.md` and stop; never move the PM role to another agent.
+1. Put instructions in `<TEAM>/briefs/<ID>.md` (≤15 lines) and send ONE sentence pointing at it. Keep briefs self-contained via file pointers (`<TEAM>/context.md`, SRS/Design §, `file:` skill path).
+2. Workers write the brief's output file ending with `STATUS: DONE | BLOCKED — <reason> | NEED_INPUT — <question>` and print only that file path on screen.
+3. **Event-driven waiting**: every hand-over is ONE background Bash command (`pane.sh send` / `pane.sh exec`, or `… & … & wait` for parallel briefs). Never poll or sleep.
+4. **DONE is a claim**: delegate independent verification and merge to a `sonnet` `merger` subagent (orca-ops.md § 4); keep verbose test logs out of PM context.
+5. **Surface, don't absorb**: report unasked worker design decisions to the user; reject out-of-scope edits before merge.
+6. **Stop for scope changes**: ask the user on SRS gaps, edits outside `May edit`, new dependencies or tier overruns.
+7. **Carry decided constraints forward**: record settled constraints in the ledger / `board.md` and point later briefs at them.
+8. **Interactive agy only**: run agy in an Orca pane and type briefs via `pane.sh send` (`pane.sh open` enforces this).
+9. **Minimal user interrupts**: ask only for Step 0.5 decisions, plan gate, `NEED_INPUT`, ask-list dialogs (orca-ops.md § 3) and escalations. Print 1–3 progress lines per frontier milestone.
 
-## Phase 0 — Setup
+## Phase 0 — Setup & opening panes
 
-### 0.1 Checks
-- `jq`, `git`, the `orca` CLI (PATH or `/Applications/Orca.app/Contents/Resources/bin/orca`), Orca app ≥ 1.4 running. Each worker provider needs its CLI + `howl`; `pane.sh pick` skips one that lacks them. `PROVIDER=none` → ask the user.
-- `git status --short` shows nothing outside `.howl/`; otherwise ask the user (commit or stash).
-- `<TEAM>/board.md` exists → ask: resume or new slug. Resume = read `board.md`, `plan.md`, `team.env`; `pane.sh find <Key>` per open pane (`live` → keep, update the handle; `orphaned` → orca-ops.md § 3; `lost` → closed); skip 0.2. `feat/<slug>*` or `.howl/.wt/<slug>-*` exists without a board → ask, delete nothing.
+### 0.1 Pre-flight
+- Verify `jq`, `git`, `orca` CLI and Orca app ≥ 1.4. Check `git status --short` is clean outside `.howl/` (otherwise ask to commit/stash).
+- Existing `<TEAM>/board.md` → ask resume or new slug. Resume reads `board.md` + `team.env` (+ ledger / `plan.md`), runs `pane.sh find <Key>` per open pane and skips `init.sh`.
 
-### 0.2 Branch, provider config, skills, worker.md (ONE Bash command, exactly as below)
+### 0.2 Initialize `<TEAM>` (ONE command)
 
 ```bash
-bash -c "$(cat <<'SH'
-set -euo pipefail
-SKILL_DIR="<SKILL_DIR>"; SLUG="<slug>"
-ROOT=$(git rev-parse --show-toplevel); REPO=$(basename "$ROOT"); BASE=$(git branch --show-current)
-TEAM="$ROOT/.howl/orca/$SLUG"; CFG="$ROOT/.howl/orca.yaml"
-mkdir -p "$TEAM"/{briefs,reports,reviews}
-EXCLUDE="$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude"; mkdir -p "$(dirname "$EXCLUDE")"
-for p in .howl/orca/ .howl/.wt/; do grep -qxF "$p" "$EXCLUDE" 2>/dev/null || echo "$p" >> "$EXCLUDE"; done
-ORCA=$(command -v orca || echo /Applications/Orca.app/Contents/Resources/bin/orca)
-"$ORCA" status --json | jq -e '.result.runtime.reachable' >/dev/null || "$ORCA" open --json >/dev/null
-RID=$("$ORCA" repo list --json | jq -r --arg p "$ROOT" '.result.repos[]|select(.path==$p)|.id')
-[ -n "$RID" ] || RID=$("$ORCA" repo add --path "$ROOT" --json | jq -r '.result.repo.id')
-"$ORCA" repo set --repo "id:$RID" --external-worktree-visibility show --json | jq -e '.ok' >/dev/null
-[ -f "$CFG" ] || { awk '/^```yaml$/{f=1;next} /^```$/{if(f)exit} f' "$SKILL_DIR/references/providers.md" > "$CFG"; echo "created $CFG (default)"; }
-cat "$CFG"
-grep -q 'muse' "$CFG" || echo "orca.yaml WARNING: no muse entry: add muse to fallback, accounts, models (providers.md § 1)"
-! grep -qE '^  claude:' "$CFG" || echo "orca.yaml WARNING: accounts.claude / models.claude are ignored (providers.md § 6)"
-if command -v agy >/dev/null; then
-  MODELS=$(command agy models 2>/dev/null | awk '{print $1}')
-  for A in $(grep -oE 'auto-[a-z]+' "$CFG" | sort -u); do F=${A#auto-}
-    case $F in opus|sonnet) M=$(echo "$MODELS" | grep -i "$F" | sort -V | tail -1 || true) ;; *) M=$(echo "$MODELS" | grep -E "^gemini-[0-9][0-9.]*-$F-high\$" | sort -V | tail -1 || true) ;; esac
-    [ -n "$M" ] && echo "agy $A=$M" || echo "orca.yaml WARNING: unresolved model alias: $A"
-  done
-fi
-for t in agy codex muse; do
-  command -v "$t" >/dev/null && command -v howl >/dev/null && echo "provider $t: ok" || echo "provider $t: CLI or howl missing"
-done
-CORE="ba-srs ba-design dev-codemap dev-implement dev-bugfix dev-review dev-docs tester-testcase tester-run tester-evidence tester-report devops-pipeline devops-deploy devops-release devops-monitor"
-AGY_G=$(jq -r '.entries[]?.path' "$HOME/.gemini/config/skills.json" 2>/dev/null | sed "s|^~|$HOME|" || true)
-PJ="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
-CLAUDE_P=$( [ -f "$PJ" ] && jq -r '.plugins|to_entries[]|select(.key|test("^howls-"))|.value[0].installPath+"/skills"' "$PJ" || true)
-: > "$TEAM/skills.tsv"
-for p in agy codex muse claude; do
-  case $p in
-    agy)    dirs="$ROOT/.agents/skills $AGY_G" ;;
-    codex)  dirs="$ROOT/.agents/skills $HOME/.agents/skills ${CODEX_HOME:-$HOME/.codex}/skills" ;;
-    muse)   dirs="$ROOT/.agents/skills $HOME/.agents/skills" ;;
-    claude) dirs="$ROOT/.claude/skills ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills $CLAUDE_P" ;;
-  esac
-  miss=""
-  for s in $CORE; do
-    f=""; for d in $dirs; do [ -f "$d/$s/SKILL.md" ] && { f="$d/$s/SKILL.md"; break; }; done
-    if [ -n "$f" ]; then grep -q "^$s	" "$TEAM/skills.tsv" || printf '%s\t%s\n' "$s" "$f" >> "$TEAM/skills.tsv"; else miss="$miss $s"; fi
-  done
-  [ -n "$miss" ] && echo "skills $p: missing$miss" || echo "skills $p: complete"
-done
-git switch -c "feat/$SLUG"
-sed -e "s|{{ROOT}}|$ROOT|g" -e "s|{{TEAM}}|$TEAM|g" -e "s|{{SLUG}}|$SLUG|g" -e "s|{{BASE}}|$BASE|g" -e "s|{{ORCA}}|$ORCA|g" -e "s|{{REPO}}|$REPO|g" \
-    "$SKILL_DIR/assets/worker.md" > "$TEAM/worker.md"
-printf "SLUG='%s'\nROOT='%s'\nREPO='%s'\nBASE='%s'\nTEAM='%s'\nORCA='%s'\nRID='%s'\n" "$SLUG" "$ROOT" "$REPO" "$BASE" "$TEAM" "$ORCA" "$RID" > "$TEAM/team.env"
-cat "$TEAM/team.env"; grep -l '{{' "$TEAM/worker.md" || echo "worker.md OK"
-SH
-)"
+bash <SKILL_DIR>/scripts/init.sh --slug <slug>              # pre-gate (before BA pane; no branch switch)
+bash <SKILL_DIR>/scripts/init.sh --slug <slug> --branch     # post-gate (creates/switches to feat/<slug>; use --keep-branch to stay on current branch)
 ```
 
-Stops midway or `worker.md` still has `{{` → report the output to the user; never rerun the whole block once the branch exists. An `orca.yaml WARNING` → tell the user in one line. A provider missing a core skill → give the install command (providers.md § 5) and keep the provider (only quota switches providers); its briefs use the `file:` path from `skills.tsv`.
-
-PM inside Orca (`$ORCA_TERMINAL_HANDLE` set) → label your pane `pm - claude <model> - <account>` (`orca terminal set-pane-title`), Panes row with Key `$ORCA_PANE_KEY`, and start once in the background `ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh watchdog "$ORCA_PANE_KEY"` (re-prompts this pane after an API-error turn; a `## Background` row; stopped at cleanup). Tell the user in one line: team ready, provider + model per role, missing skills.
+Report any `orca.yaml WARNING` or missing core skill in one line (workers still run using the `file:` path in `skills.tsv`). When PM runs inside Orca (`$ORCA_TERMINAL_HANDLE` set), title the PM pane `pm - claude <model> - <account>`, record `$ORCA_PANE_KEY` in `board.md`, and start once in the background: `ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh watchdog "$ORCA_PANE_KEY"`.
 
 ### 0.3 Open a pane
 
 ```bash
-ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh pick <gemini|claude> --root <ROOT>   # group: providers.md § 3
-[ -d "<WT>" ] || git -C <ROOT> worktree add -b "<branch>" "<WT>" "feat/<slug>"   # dev-k / devops only
+ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh pick <gemini|claude> --root <ROOT>
+[ -d "<WT>" ] || git -C <ROOT> worktree add -b "<branch>" "<WT>" "<INTEGRATION>"   # dev-k / devops only
 ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh open --mode <in-orca|new-tab|split> [--anchor <H>] --pick <gemini|claude> \
   --root <ROOT> --slug <slug> --cwd "<working dir, § Panes>" --title "<label>" --cmd '<start command, providers.md § 2>'
 ```
 
-- `--mode`: first team pane with the PM inside Orca → `in-orca` (renames the PM's tab `<slug>`); first team pane with the PM outside Orca → `new-tab`; later panes → `split` with `--anchor` = the handle from `pane.sh anchor <tabId> <PM handle>` (no answer → the oldest open team pane).
-- Output `PANE=<H> KEY=<tabId>:<leafId> READY=<state> PROVIDER=… ACCOUNT=…` → Panes row. `READY=idle` → ready; `READY=blocked:<reason>` → read the screen, orca-ops.md § 3; NEVER press Enter before reading. Exit 7 `PROVIDER=claude` → subagent. "open: quota picked …" → rebuild `--cmd` / `--title` with the provider + account it names. "no handle" → `orca terminal list --json`, close a stray pane of this tab you did not record, tell the user.
-- Prompt: "Read <TEAM>/worker.md, then execute brief <TEAM>/briefs/<ID>.md", sent per principle 3 and the clear rule.
-- `PROVIDER=muse` → no `open`: create the worktree, write the prompt to `<TEAM>/briefs/<ID>.prompt`, run `pane.sh exec` (orca-ops.md § 1) as one background command. Each exec is a fresh session (no clear; a continuation = a new exec whose brief restates what it needs). Panes row: Handle `muse:<acct>`, Key `-`.
+- `--mode`: first team pane with PM inside Orca → `in-orca`; PM outside Orca → `new-tab`; later panes → `split` with `--anchor` from `pane.sh anchor <tabId> <PM handle>`.
+- Handle `READY=idle` (proceed), `READY=blocked:<reason>` (read screen first, orca-ops.md § 3), exit 7 `PROVIDER=claude` (subagent, providers.md § 6).
+- Hand-over prompt: `"Read <TEAM>/worker.md, then execute brief <TEAM>/briefs/<ID>.md"`.
+- `PROVIDER=muse` → write prompt to `<TEAM>/briefs/<ID>.prompt` and run `pane.sh exec` (orca-ops.md § 1) in the background; Panes row `Handle: muse:<acct>, Key: -`.

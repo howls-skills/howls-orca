@@ -1,6 +1,6 @@
 # howls-orca
 
-Plugin chứa skill **`pm-orca`** — vai PM của bộ **howls-team** chạy trên terminal **Orca** ([stablyai/orca](https://github.com/stablyai/orca), app desktop + CLI `orca`). Claude (pane gốc) chỉ lên plan, viết tài liệu, giao việc và kiểm kết quả; agy, codex (pane Orca) và muse (headless) làm phần thực thi. Ý tưởng "orchestrator viết brief tự đủ → implementer làm → orchestrator tự kiểm lại, không tin tự báo cáo" lấy từ [delegate-skills](https://github.com/amElnagdy/delegate-skills).
+Plugin chứa skill **`pm-orca`** — vai PM của bộ **howls-team** chạy trên terminal **Orca** ([stablyai/orca](https://github.com/stablyai/orca), app desktop + CLI `orca`). Claude (pane gốc) làm rõ quyết định, điều phối khám phá chung (`context.md`), duyệt cổng và quản lý Frontier DAG; **BA chạy trên pane `agy` model Neon (`auto-neon`)**; dev / tester / devops chạy trên pane agy / codex hoặc muse headless; subagent `sonnet` **`merger`** kiểm tra targeted test và merge.
 
 ## Yêu cầu
 
@@ -11,20 +11,22 @@ Plugin chứa skill **`pm-orca`** — vai PM của bộ **howls-team** chạy tr
 
 ## Luồng
 
-1. **Plan mode = gate duy nhất**: Claude tự vào plan mode, khảo sát code, viết plan gồm dòng `Team:` (dev bắt buộc; tester, devops tuỳ chọn), bảng task (ID · vai · skill · tier · wave · phụ thuộc · được sửa · Verify), kèm nội dung SRS / design khi cần. Bạn duyệt một lần.
-2. Sau khi duyệt: ghi `.howl/ba/srs/<slug>.md`, `.howl/ba/design/<slug>.md` (khi có), `.howl/orca/<slug>/plan.md`.
-3. Phase 0: nhánh `feat/<slug>`, config provider, kiểm skill, `worker.md`.
-4. Chạy theo wave: task khác file chạy song song (tối đa 3), mỗi task một brief ≤ 15 dòng; worker commit trên nhánh phụ trong worktree riêng; Claude chạy lại gates, đọc diff rồi mới merge. Task `hard` thêm một lượt review bằng provider khác.
-5. Tester / DevOps (khi bật): test case → chạy → bug → `FIX-NN` về đúng pane dev → `RETEST-NN`; tối đa 3 vòng, vòng 3 lên tier cao hơn, quá thì hỏi bạn.
-6. Báo cáo ≤ 20 dòng, dọn pane + worktree. Merge vào nhánh gốc, push, tag, deploy prod chỉ khi bạn bảo.
+1. **Khám phá & làm rõ**: 1 subagent `Explore` (`sonnet`) ghi `<TEAM>/context.md` (≤ 120 dòng); PM hỏi 1 lượt các quyết định mở kèm `Recommended:`.
+2. **BA trên pane `agy` Neon (khi cần SRS / Design / UI)**: chạy `scripts/init.sh --slug <slug>` (chưa đổi nhánh), mở pane `ba` (`auto-neon`) gửi 1 brief `BA-<slug>` viết bản nháp `.howl/ba/*` (không commit).
+3. **Plan mode = gate duy nhất**: duyệt bản nháp BA, dòng `Team:` và bảng task lát dọc theo Frontier DAG (`Verify` là targeted test nhanh).
+4. **Hậu gate**: đóng pane `ba`, chạy `scripts/init.sh --slug <slug> --branch` tạo `feat/<slug>`.
+5. **Frontier DAG + `merger`**: task nào hết phụ thuộc và không trùng `May edit` được bắn ngay (tối đa 3); mỗi task xong giao subagent `sonnet` **`merger`** chạy lại targeted `Verify`, kiểm scope và `merge --no-ff`, trả về PM ≤ 12 dòng.
+6. **Review 2 trục song song & cổng cuối**: sau khi các task dev merge hết, chạy song song `REVIEW-SPEC` ∥ `REVIEW-STD` (≤ 400 từ/trục), sửa gộp 1 brief `REVIEW-FIX-01`, rồi chạy 1 lần full `dev-review check` (full test suite + C1 ≥ 90% + lint + build).
+7. **Tester / DevOps (khi bật)**: `TC-<module>` (mức `happy` dùng fast-path) → `RUN-<feature>` → `FIX-NN` → `RETEST-NN` → `REPORT`.
+8. **Báo cáo ≤ 20 dòng & dọn dẹp**: đóng pane, gỡ worktree sạch. Merge vào nhánh gốc, push, tag, deploy prod chỉ khi bạn bảo.
 
 Brief mới không cần kết quả brief trước thì pane luôn được clear (`/clear`) trước khi giao; pane không clear được thì đóng và mở pane mới.
 
-`pm-orchestrate` (howls-pm) vẫn có thể chọn `executor: pm-orca`: khi đó pm-orchestrate giữ plan, Gate 1 / 2 và ledger, pm-orca chỉ là kênh thực thi các bước Dev / Tester / DevOps.
+`pm-orchestrate` (howls-pm) chọn `executor: pm-orca`: pm-orchestrate giữ sizing, Gate 1 / 2 và ledger; `pm-orca` mở pane `ba` (`auto-neon`) trước Gate 1 và thực thi Frontier DAG / `merger` / review / tester / devops sau Gate 1 (`board.md` chỉ giữ `Panes` và `Background`, không lặp ledger).
 
 ## Provider
 
-Thứ tự mặc định agy > codex > muse > claude (`.howl/orca.yaml`), chỉ sang provider kế khi mọi account của provider hiện tại hết quota; quota quyết định, không phải PM (`scripts/pane.sh pick`). agy, codex chạy trong pane Orca; muse chạy headless bằng `pane.sh exec muse` (Orca chưa quan sát được lượt của muse); claude chỉ là subagent của pane gốc (dễ / vừa / tester `sonnet`, khó `opus`). Model chọn theo tier, không bao giờ ghi cứng tên model: alias `auto-<họ>` = `gemini-<version>-<họ>-high` mới nhất trong `agy models`; agy dễ / vừa / tester dùng `auto-hydrogen` (hiện `gemini-4-hydrogen-high`), khó dùng `auto-carbon`, hết capacity sang `auto-neon`. agy chỉ chạy trong pane: mở agy CLI rồi gõ brief vào ô chat (`pane.sh send`), không bao giờ chạy headless (`pane.sh open` chặn `-p` / `--print` / `--prompt`, `-i`, `--input-format` / `--output-format`, `acp`, stdin).
+Thứ tự mặc định agy > codex > muse > claude (`.howl/orca.yaml`), chỉ sang provider kế khi mọi account của provider hiện tại hết quota; quota quyết định, không phải PM (`scripts/pane.sh pick`). agy, codex chạy trong pane Orca; muse chạy headless bằng `pane.sh exec muse`; claude chỉ là subagent của pane gốc (dễ / vừa / tester / merger `sonnet`, khó / ba `opus`). Model chọn theo vai / tier qua alias `auto-<họ>` (`gemini-<version>-<họ>-high` mới nhất trong `agy models`): agy dễ / vừa / tester dùng `auto-hydrogen`, **BA dùng `[auto-neon, auto-carbon]`**, khó dùng `[auto-carbon, auto-neon]`. agy chỉ chạy trong pane qua `pane.sh send`, không chạy headless (`pane.sh open` chặn `-p` / `--print` / `--prompt`, `-i`, `--input-format` / `--output-format`, `acp`, stdin).
 
 ## Dùng gì của Orca, không dùng gì
 

@@ -2,6 +2,27 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [3.0.0] - 2026-12-04
+
+Tối ưu mạnh token và tốc độ theo các đòn bẩy của Matt Pocock, đồng thời chuyển vai BA sang pane `agy` chạy model Neon.
+
+### Added
+
+- `scripts/init.sh`: tách khối bash Phase 0.2 ra khỏi `SKILL.md`, hỗ trợ chạy 2 pha (`--slug <slug>` trước Gate 1 không đổi nhánh để mở pane `ba`, `--branch` / `--keep-branch` sau Gate 1), bổ sung `ba-ui` vào danh sách `CORE` của `skills.tsv` và có `--self-check`.
+- Khoá model riêng cho vai BA trong `.howl/orca.yaml`: `models.agy.ba: [auto-neon, auto-carbon]` (nhóm quota `gemini`; fallback `auto` trên codex/muse, `opus` trên subagent claude).
+- Ghi chú khám phá dùng chung `<TEAM>/context.md` (≤ 120 dòng do 1 subagent `sonnet` Explore viết trước BA) làm con trỏ cho cả pane `ba` và mọi pane `dev-k`.
+- Subagent `merger` (`sonnet`) trong `references/orca-ops.md` §4: tự kiểm diff, chạy lại targeted `Verify` trong worktree, `merge --no-ff`, kiểm lại targeted test + typecheck và trả về PM ≤ 12 dòng — giữ log nặng ngoài context của PM.
+- Brief `BA-<slug>`, `REVIEW-SPEC`, `REVIEW-STD` (chạy song song 2 trục, ≤ 400 từ/trục) và `REVIEW-FIX-01` trong `references/templates.md`.
+
+### Changed
+
+- **BREAKING:** chuyển vai BA ra khỏi pane gốc Claude sang pane `ba` (`agy` model `auto-neon`) ở cả chế độ chạy độc lập lẫn khi được `pm-orchestrate` gọi; đóng pane `ba` ngay sau khi duyệt Gate 1.
+- **BREAKING:** thay vòng đồng bộ cứng theo Wave bằng **Frontier DAG** (task nào có `Depends` đã merge và `May edit` không chồng lấn được bắn ngay tối đa `MAX_PARALLEL`).
+- **BREAKING:** chuyển review từ từng task sang **1 lượt review 2 trục song song trên nhánh tích hợp** (`Spec` ∥ `Standards`, có thể giữ `REVIEW-T-nn` tuỳ chọn cho task `hard` có contract phụ thuộc); full test suite + C1 chạy 1 lần ở integration check thay vì chạy lại sau mỗi merge.
+- Khi được `pm-orchestrate` gọi, `<TEAM>/board.md` chỉ còn giữ `## Panes` và `## Background` (loại bỏ sổ sách kép với ledger `.howl/pm/runs/<slug>.md`).
+- Viết lại `assets/worker.md` theo hướng khẳng định (giảm mạnh mật độ phủ định), tách rõ luật commit theo vai (`ba` / `reviewer` / `tester` không commit) và ghi rõ `dev` bỏ qua file `.howl/dev/plans/<task>.md` khi chạy dưới brief của `pm-orca`.
+- Rút gọn `description` của `pm-orca` xuống ≤ 260 ký tự.
+
 ## [2.0.1] - 2026-12-03
 
 ### Fixed
