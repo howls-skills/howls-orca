@@ -2,6 +2,35 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [4.0.0] - 2026-12-09
+
+Chuyển việc cơ học từ LLM sang script và vá các lỗ của máy trạng thái (pane, report, merge) tìm ra khi rà theo chuỗi bước.
+
+### Added
+
+- `scripts/merge.sh`: kiểm và merge một task dev / devops đã `DONE` mà không tốn lượt LLM. Thứ tự: khoá (mỗi repo một lượt merge), ghim commit của worktree, worktree sạch, `<ROOT>` đúng nhánh tích hợp, mọi file đổi nằm trong `--may-edit` (tính cả hai đầu của rename; lockfile và file kiểu `.env*` / `*.pem` / `*.key` phải được nêu đích danh), report có `STATUS: DONE` + dòng `skills:` + các dòng `--require`, chạy `--verify` trong worktree, `merge --no-ff`, chạy lại `--verify` / `--typecheck` trên nhánh tích hợp. In ≤ 12 dòng, log test ghi vào `--log`. Chạy lại được an toàn: tiêu đề merge commit kết thúc bằng tên report (`… (T-03)`), nên merge mà lần chạy trước của chính task ấy để lại (bị dừng trước khi kiểm) được kiểm lại chứ không merge lần hai; cùng commit đó nhưng đã vào nhánh tích hợp dưới tên task khác thì là `REJECTED — nothing to merge`. Tên lockfile / file bí mật được so không phân biệt hoa thường. Có `--self-check` (19 ca trên repo tạm).
+- `pane.sh wait <handle> <timeout-ms> [<output-file>]`: chờ tiếp một lượt đã giao mà không gửi lại prompt (sau `RESULT=timeout`, sau khi resume phiên, sau khi trả lời hộp thoại); trả cùng dòng `RESULT` và exit code như `send`, vẫn dò lỗi quota / capacity trên màn hình.
+- Token `REPORT=fresh|none` ở cuối dòng kết quả của `send`, `wait`, `exec`: `fresh` khi file output được viết sau lúc giao và kết thúc bằng dòng `STATUS:`. Mốc lúc giao là file `<output-file>.sent` do `send` / `exec` ghi, `wait` đọc lại (vòng sửa hay câu hỏi status không viết brief mới nên không lấy giờ của brief).
+- `pane.sh --self-check`: thêm 18 ca (71 filter), trong đó 12 ca chạy cả chuỗi giao / chờ lượt qua một Orca giả.
+
+### Changed
+
+- **BREAKING:** bỏ subagent `merger` (`sonnet`); PM chạy `scripts/merge.sh` như một lệnh nền (`references/orca-ops.md` § 4). Kết quả: `STATUS: MERGED <sha>` · `REJECTED — <lý do>` (task chưa merge được, trả về dev) · `CONFLICT — <files>` · `BLOCKED — <lý do>` (lỗi phía `<ROOT>`: sai nhánh, còn thay đổi tracked, khoá bị giữ, không gỡ được merge; không phải lỗi của dev). Không còn kết quả `RED`.
+- **BREAKING:** mỗi pane chỉ chạy một agent suốt đời pane. Đổi account / model, hoặc agent thoát về shell: đóng pane rồi `pane.sh open` pane mới, thay cho thoát agent và khởi động lại trong cùng pane (quota giữa chừng, lỗi capacity, agent chết).
+- Pane `dev-k` / `devops` chỉ nhận task kế khi task đang giữ đã `MERGED`; guard chồng lấn `May edit` của Frontier DAG tính cả task `CHANGES`.
+- `Prepare: git merge <INTEGRATION>` bắt buộc khi worktree đã có từ trước brief (dùng lại pane, vòng sửa) hoặc `Depends` khác `-`.
+- Vòng sửa sau `REJECTED` / `CONFLICT` có giới hạn: vòng 3 lên một tier trên pane mới, vẫn chưa `MERGED` thì hỏi người dùng. Worker dừng hai lần liền mà không ghi report (`REPORT=none`) thì hỏi người dùng thay vì nhắc mãi. Trạng thái task có một bảng ánh xạ sang ledger của `pm-orchestrate` (`TODO` = `todo`, `IN_PROGRESS` / `CHANGES` = `doing`, `MERGED` = `done`).
+- Các chỗ tài liệu gọi `orca terminal wait` thô (sau `timeout`, sau `agent_prompt_blocked`, sau hộp thoại trust, sau khi Orca khởi động lại) chuyển sang `pane.sh wait`; resume và watchdog có luật cho dòng `## Background` còn `running`.
+- Usage của `pane.sh` in cả khối chú thích đầu file, không còn ghi cứng dải dòng.
+
+### Fixed
+
+- Thoát agent bằng `/exit` gửi như prompt rồi khởi động lại trong cùng pane làm Orca không còn thấy lượt của pane bắt đầu: mọi `pane.sh send` sau đó trả `not-started` dù agent vẫn trả lời (tái hiện trên Orca 1.4.287, agy 1.5.26). Tài liệu không còn đường đi nào dẫn tới trạng thái này; `not-started` lặp lại thì đóng pane, mở pane mới.
+- `RESULT=idle` không còn bị hiểu là "đã có báo cáo": file output cũ hơn lúc giao hoặc thiếu `STATUS:` cho `REPORT=none`. `exec muse` không còn tính report viết từ lần chạy trước.
+- Merge đỏ không còn nằm lại trên nhánh tích hợp: `merge.sh` gỡ bằng `reset --merge` về đúng commit đã ghim, và chỉ khi `HEAD` vẫn là merge của chính nó.
+
+Đã chạy trên Orca 1.4.287 (agy 1.5.26) trong repo nháp: `open` (hộp thoại trust) → `wait` → `send` → `REPORT=fresh` → `merge.sh` → `MERGED`; `REPORT=none` với lượt không ghi report; `timeout` → `wait` → `REPORT=fresh`; đóng pane + mở pane mới → `send` chạy lại bình thường. Shape JSON của `split` / `send` / `wait` / `terminal list` / `terminal read` khớp `tests/fixtures/`, không phải sửa fixture. Chưa chạy lại chặng `app - local` và tester của vòng thử (code đường đó không đổi).
+
 ## [3.0.0] - 2026-12-04
 
 Tối ưu mạnh token và tốc độ theo các đòn bẩy của Matt Pocock, đồng thời chuyển vai BA sang pane `agy` chạy model Neon.

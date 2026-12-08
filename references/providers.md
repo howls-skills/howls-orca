@@ -39,7 +39,7 @@ agy model groups: `gemini` = every Gemini model (`auto-neon`, `auto-carbon`, `au
 
 ## 3. Choosing provider, account, model
 
-Quota decides via `pane.sh pick <group> --root <ROOT>` before every agent start (new pane, restart, model or account switch); `pane.sh open --pick <group>` re-checks and enforces the picked account. `pick` walks `fallback`, then `accounts.<provider>`, moving on only when every account is out and skipping providers missing their CLI or `howl`.
+Quota decides via `pane.sh pick <group> --root <ROOT>` before every agent start (a new pane or `exec`; a model or account switch is a new pane too); `pane.sh open --pick <group>` re-checks and enforces the picked account. `pick` walks `fallback`, then `accounts.<provider>`, moving on only when every account is out and skipping providers missing their CLI or `howl`.
 
 1. Group = the agy model group needed: `gemini` for every Gemini model (default for `ba`, `dev`, `tester`, `devops`), `claude` for opus / sonnet (codex / muse ignore group).
 2. `PROVIDER=agy|codex` → open pane; `PROVIDER=muse` → `pane.sh exec` (SKILL.md § 0.3); model = `models.<provider>.<tier|role>` (`ba`: `.ba`, `tester-k`: `.tester`; list → first entry).
@@ -47,9 +47,9 @@ Quota decides via `pane.sh pick <group> --root <ROOT>` before every agent start 
 4. `PROVIDER=none` → stop dispatching and report the reset times from `out:` lines.
 5. Keep model fidelity (never lower tier to stay on a provider). Record provider + account + model in Panes, and every switch (reason, from → to) in Decisions / ledger.
 
-**Quota runs out midway** (`RESULT=provider:quota`, or no fresh `STATUS:` and screen shows quota / rate / usage limit / resource exhausted): confirm on screen → quit agent (orca-ops.md § 1) → `pick <group> --root <ROOT> --out <provider>:<account>[:<minutes>]` (default 60 min, stored in `~/.howl/quota/`) → if a pane provider is picked, start it in the same pane, relabel, and plain `send` `"Read <TEAM>/worker.md and brief <file>, continue from the current working tree"`; if `claude`, close the pane and run § 6. For muse, `RESULT=provider:quota` already marks the account out → `pick` again and run a new `exec`. Keep the worktree intact.
+**Quota runs out midway** (`RESULT=provider:quota`, or `REPORT=none` and the screen shows quota / rate / usage limit / resource exhausted): confirm on screen → close the pane (orca-ops.md § 1) → `pick <group> --root <ROOT> --out <provider>:<account>[:<minutes>]` (default 60 min, stored in `~/.howl/quota/`) → if a pane provider is picked, `pane.sh open` a new pane on the same working dir, update `## Panes`, and plain `send` `"Read <TEAM>/worker.md and brief <file>, continue from the current working tree"`; if `claude`, run § 6. For muse, `RESULT=provider:quota` already marks the account out → `pick` again and run a new `exec`. Keep the worktree intact.
 
-**Capacity error** (`RESULT=provider:capacity`, or `503`, `No capacity`, `Model unavailable`, `overloaded`): confirm the last screen lines are the provider's error. Quit the agent immediately, start the next model in the role/tier list in the same pane (e.g. `ba`: `auto-neon` → `auto-carbon`), and resume as above; if no model remains → `pick --out <provider>` and continue as for quota.
+**Capacity error** (`RESULT=provider:capacity`, or `503`, `No capacity`, `Model unavailable`, `overloaded`): confirm the last screen lines are the provider's error. Close the pane, open a new one on the next model in the role/tier list (e.g. `ba`: `auto-neon` → `auto-carbon`), and resume as above; if no model remains → `pick --out <provider>` and continue as for quota.
 
 ## 4. The pane's shell and accounts
 
@@ -63,13 +63,13 @@ bash install.sh --main agy --workers codex,claude --scope project   # <repo>/.ag
 bash install.sh --status
 ```
 
-`install.sh` lives in `github.com/howls-skills/howls-skills-marketplace`. Project skills (`<core>-x-*`, `<role>-x-*`): canonical copy in `<repo>/.agents/skills/<name>/` + relative symlink in `<repo>/.claude/skills/`. Restart an agent after installing new skills.
+`install.sh` lives in `github.com/howls-skills/howls-skills-marketplace`. Project skills (`<core>-x-*`, `<role>-x-*`): canonical copy in `<repo>/.agents/skills/<name>/` + relative symlink in `<repo>/.claude/skills/`. An agent loads skills when it starts: after installing new ones, close its pane and open a new one.
 
 ## 6. claude subagents
 
-Used when `PROVIDER=claude` (fallback from `pick`, or `pane.sh open` exit 7), and directly by the PM for lightweight read/verify roles (`Explore`, `merger`). Dispatch via ONE `Agent` call: `subagent_type: general-purpose` (or `Explore` for exploration), `name: <role>-<k>`, explicit `model` from the table below, prompt = hand-over sentence + `"work only inside <working dir>: start every shell command with cd <working dir> &&"`. Create worktrees for `dev`/`devops` as usual. Background return = `RESULT=idle`. Panes row: Handle `agent:<name>`, Key `-`, Provider `claude`, Account `subagent`. Follow-up fix → `SendMessage`; new brief → fresh subagent. Subagents count towards `MAX_PARALLEL` (except short-lived `merger`).
+Used when `PROVIDER=claude` (fallback from `pick`, or `pane.sh open` exit 7), and directly by the PM for exploration (`Explore`). Dispatch via ONE `Agent` call: `subagent_type: general-purpose` (or `Explore` for exploration), `name: <role>-<k>`, explicit `model` from the table below, prompt = hand-over sentence + `"work only inside <working dir>: start every shell command with cd <working dir> &&"`. Create worktrees for `dev`/`devops` as usual. Background return = `RESULT=idle`. Panes row: Handle `agent:<name>`, Key `-`, Provider `claude`, Account `subagent`. Follow-up fix → `SendMessage`; new brief → fresh subagent. Subagents count towards `MAX_PARALLEL`.
 
-| Role / Tier | easy | medium | hard | ba | tester | merger / explore |
+| Role / Tier | easy | medium | hard | ba | tester | explore |
 |---|---|---|---|---|---|---|
 | `model` | `sonnet` | `sonnet` | `opus` | `opus` | `sonnet` | `sonnet` |
 

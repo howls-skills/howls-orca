@@ -1,6 +1,6 @@
 # howls-orca
 
-Plugin chứa skill **`pm-orca`** — vai PM của bộ **howls-team** chạy trên terminal **Orca** ([stablyai/orca](https://github.com/stablyai/orca), app desktop + CLI `orca`). Claude (pane gốc) làm rõ quyết định, điều phối khám phá chung (`context.md`), duyệt cổng và quản lý Frontier DAG; **BA chạy trên pane `agy` model Neon (`auto-neon`)**; dev / tester / devops chạy trên pane agy / codex hoặc muse headless; subagent `sonnet` **`merger`** kiểm tra targeted test và merge.
+Plugin chứa skill **`pm-orca`** — vai PM của bộ **howls-team** chạy trên terminal **Orca** ([stablyai/orca](https://github.com/stablyai/orca), app desktop + CLI `orca`). Claude (pane gốc) làm rõ quyết định, điều phối khám phá chung (`context.md`), duyệt cổng và quản lý Frontier DAG; **BA chạy trên pane `agy` model Neon (`auto-neon`)**; dev / tester / devops chạy trên pane agy / codex hoặc muse headless; script **`scripts/merge.sh`** kiểm scope, chạy lại targeted test và merge, không tốn lượt LLM.
 
 ## Yêu cầu
 
@@ -15,18 +15,18 @@ Plugin chứa skill **`pm-orca`** — vai PM của bộ **howls-team** chạy tr
 2. **BA trên pane `agy` Neon (khi cần SRS / Design / UI)**: chạy `scripts/init.sh --slug <slug>` (chưa đổi nhánh), mở pane `ba` (`auto-neon`) gửi 1 brief `BA-<slug>` viết bản nháp `.howl/ba/*` (không commit).
 3. **Plan mode = gate duy nhất**: duyệt bản nháp BA, dòng `Team:` và bảng task lát dọc theo Frontier DAG (`Verify` là targeted test nhanh).
 4. **Hậu gate**: đóng pane `ba`, chạy `scripts/init.sh --slug <slug> --branch` tạo `feat/<slug>`.
-5. **Frontier DAG + `merger`**: task nào hết phụ thuộc và không trùng `May edit` được bắn ngay (tối đa 3); mỗi task xong giao subagent `sonnet` **`merger`** chạy lại targeted `Verify`, kiểm scope và `merge --no-ff`, trả về PM ≤ 12 dòng.
+5. **Frontier DAG + `merge.sh`**: task nào hết phụ thuộc và không trùng `May edit` với task đang làm hoặc đang sửa được bắn ngay (tối đa 3); mỗi task xong PM chạy `scripts/merge.sh`: kiểm worktree sạch, mọi file đổi nằm trong `May edit`, report kết thúc bằng `STATUS: DONE`, chạy lại targeted `Verify`, `merge --no-ff`, kiểm lại trên nhánh tích hợp (đỏ thì tự gỡ merge), in ≤ 12 dòng.
 6. **Review 2 trục song song & cổng cuối**: sau khi các task dev merge hết, chạy song song `REVIEW-SPEC` ∥ `REVIEW-STD` (≤ 400 từ/trục), sửa gộp 1 brief `REVIEW-FIX-01`, rồi chạy 1 lần full `dev-review check` (full test suite + C1 ≥ 90% + lint + build).
 7. **Tester / DevOps (khi bật)**: `TC-<module>` (mức `happy` dùng fast-path) → `RUN-<feature>` → `FIX-NN` → `RETEST-NN` → `REPORT`.
 8. **Báo cáo ≤ 20 dòng & dọn dẹp**: đóng pane, gỡ worktree sạch. Merge vào nhánh gốc, push, tag, deploy prod chỉ khi bạn bảo.
 
 Brief mới không cần kết quả brief trước thì pane luôn được clear (`/clear`) trước khi giao; pane không clear được thì đóng và mở pane mới.
 
-`pm-orchestrate` (howls-pm) chọn `executor: pm-orca`: pm-orchestrate giữ sizing, Gate 1 / 2 và ledger; `pm-orca` mở pane `ba` (`auto-neon`) trước Gate 1 và thực thi Frontier DAG / `merger` / review / tester / devops sau Gate 1 (`board.md` chỉ giữ `Panes` và `Background`, không lặp ledger).
+`pm-orchestrate` (howls-pm) chọn `executor: pm-orca`: pm-orchestrate giữ sizing, Gate 1 / 2 và ledger; `pm-orca` mở pane `ba` (`auto-neon`) trước Gate 1 và thực thi Frontier DAG / `merge.sh` / review / tester / devops sau Gate 1 (`board.md` chỉ giữ `Panes` và `Background`, không lặp ledger).
 
 ## Provider
 
-Thứ tự mặc định agy > codex > muse > claude (`.howl/orca.yaml`), chỉ sang provider kế khi mọi account của provider hiện tại hết quota; quota quyết định, không phải PM (`scripts/pane.sh pick`). agy, codex chạy trong pane Orca; muse chạy headless bằng `pane.sh exec muse`; claude chỉ là subagent của pane gốc (dễ / vừa / tester / merger `sonnet`, khó / ba `opus`). Model chọn theo vai / tier qua alias `auto-<họ>` (`gemini-<version>-<họ>-high` mới nhất trong `agy models`): agy dễ / vừa / tester dùng `auto-hydrogen`, **BA dùng `[auto-neon, auto-carbon]`**, khó dùng `[auto-carbon, auto-neon]`. agy chỉ chạy trong pane qua `pane.sh send`, không chạy headless (`pane.sh open` chặn `-p` / `--print` / `--prompt`, `-i`, `--input-format` / `--output-format`, `acp`, stdin).
+Thứ tự mặc định agy > codex > muse > claude (`.howl/orca.yaml`), chỉ sang provider kế khi mọi account của provider hiện tại hết quota; quota quyết định, không phải PM (`scripts/pane.sh pick`). agy, codex chạy trong pane Orca; muse chạy headless bằng `pane.sh exec muse`; claude chỉ là subagent của pane gốc (dễ / vừa / tester `sonnet`, khó / ba `opus`). Model chọn theo vai / tier qua alias `auto-<họ>` (`gemini-<version>-<họ>-high` mới nhất trong `agy models`): agy dễ / vừa / tester dùng `auto-hydrogen`, **BA dùng `[auto-neon, auto-carbon]`**, khó dùng `[auto-carbon, auto-neon]`. agy chỉ chạy trong pane qua `pane.sh send`, không chạy headless (`pane.sh open` chặn `-p` / `--print` / `--prompt`, `-i`, `--input-format` / `--output-format`, `acp`, stdin).
 
 ## Dùng gì của Orca, không dùng gì
 
@@ -34,8 +34,10 @@ Thứ tự mặc định agy > codex > muse > claude (`.howl/orca.yaml`), chỉ 
 |---|---|
 | Chọn provider + account | `scripts/pane.sh pick <gemini\|claude>`: đọc quota mọi account theo `fallback`, in `PROVIDER=agy\|codex\|muse ACCOUNT=<a>`, `PROVIDER=claude ACCOUNT=subagent` (giao subagent, không mở pane) hoặc `PROVIDER=none`; `--out` đánh dấu account hết quota (lưu ở `~/.howl/quota/`) |
 | Mở worker | `scripts/pane.sh open --pick <nhóm>`: kiểm quota lại, từ chối `--cmd` sai provider / account; `orca terminal split` trong tab của run (`terminal create` chỉ khi PM chạy ngoài Orca), tự thử lại khi split timeout hoặc khi tab chưa mount (mở bằng CLI không focus), chờ agent sẵn sàng, đặt nhãn pane |
-| Giao + chờ | `scripts/pane.sh send` chạy nền: gửi prompt, chỉ chờ `tui-idle` khi Orca báo lượt đã bắt đầu; hết chờ mà chưa có `STATUS:` và màn hình có lỗi provider thì trả `RESULT=provider:quota\|capacity`. Nhiều brief xử lý cùng nhau chạy chung một lệnh nền. `send --clear` đưa agent của pane sang hội thoại mới trước khi gửi (agy, codex: `/clear`): bắt buộc cho brief mới không cần kết quả brief trước; không clear được thì trả `RESULT=blocked:clear` |
-| Muse | `scripts/pane.sh exec muse --account <a> --cwd <dir> --prompt-file <f> <output>` chạy nền `muse exec --json`, mỗi lần một phiên mới; trả `RESULT=idle\|timeout\|provider:quota\|error`, hết quota (402) thì tự đánh dấu account |
+| Đổi account / model | Mỗi pane chỉ chạy một agent suốt đời pane: hết quota, lỗi capacity hay agent thoát thì đóng pane rồi `pane.sh open` pane mới. Thoát agent rồi chạy lại trong cùng pane làm Orca không còn thấy lượt bắt đầu, `send` trả `not-started` mãi |
+| Giao + chờ | `scripts/pane.sh send` chạy nền: gửi prompt, chỉ chờ `tui-idle` khi Orca báo lượt đã bắt đầu; dòng kết quả kèm `REPORT=fresh\|none` cho biết file output có phải báo cáo của lượt này không (viết sau lúc giao, kết thúc bằng `STATUS:`). Hết chờ mà chưa có báo cáo mới và màn hình có lỗi provider thì trả `RESULT=provider:quota\|capacity`. Nhiều brief xử lý cùng nhau chạy chung một lệnh nền. `send --clear` đưa agent của pane sang hội thoại mới trước khi gửi (agy, codex: `/clear`): bắt buộc cho brief mới không cần kết quả brief trước; không clear được thì trả `RESULT=blocked:clear`. `pane.sh wait` chờ tiếp một lượt đã giao mà không gửi lại prompt (sau `timeout`, sau khi resume) |
+| Kiểm + merge | `scripts/merge.sh` chạy nền, không dùng LLM: khoá (mỗi repo một lượt merge), ghim commit của worktree, kiểm worktree sạch + file đổi trong `May edit` (tính cả hai đầu của rename; lockfile / file bí mật phải được nêu đích danh) + report + targeted `Verify`, `merge --no-ff`, kiểm lại trên nhánh tích hợp. In `STATUS: MERGED <sha>`, `REJECTED — …` (trả về dev), `CONFLICT — …` hoặc `BLOCKED — …` (lỗi phía `<ROOT>`, không phải của dev); log test nằm ở `--log` |
+| Muse | `scripts/pane.sh exec muse --account <a> --cwd <dir> --prompt-file <f> <output>` chạy nền `muse exec --json`, mỗi lần một phiên mới; trả `RESULT=idle\|timeout\|provider:quota\|error` kèm `REPORT=fresh\|none`, hết quota (402) thì tự đánh dấu account |
 | Cỡ brief | Pane làm nối tiếp từng lượt (agy Gemini khoảng 10 giây mỗi lượt), nên brief càng nhiều mục càng lâu. Brief có nhiều mục độc lập (tài liệu cần rà, module cần test) được chia nhóm khoảng 10 phút, mỗi nhóm một pane chạy song song tới `MAX_PARALLEL`; code của một task không chia ra nhiều pane |
 | PM chết vì lỗi API | `scripts/pane.sh watchdog "$ORCA_PANE_KEY"` chạy nền (PM trong Orca): thấy `API Error` ở cuối màn hình pane PM và màn hình đứng yên thì gửi một câu để PM đọc lại board / plan và chạy tiếp |
 | Sau khi Orca khởi động lại | `scripts/pane.sh find <tabId>:<leafId>`: tìm lại handle (kể cả pane của tab chưa mount), thử đưa tab lên màn hình, phát hiện pane mồ côi |
@@ -50,11 +52,12 @@ Không dùng `orca orchestration` (state nằm trong runtime Orca, không vào g
 
 Orca tự cập nhật thường xuyên và JSON của CLI có thể đổi. Sau mỗi lần nâng bản (hoặc sửa `scripts/pane.sh`), chạy một vòng trọn trong repo nháp:
 
-1. Phase 0 (khối 0.2 của SKILL.md), mở `dev-1` bằng `pane.sh open`.
-2. Giao một brief `T-01` nhỏ có unit test bằng `pane.sh send` → `STATUS: DONE` → kiểm diff → merge.
-3. Mở pane `app - local` chạy một trang tĩnh, lấy URL bằng `orca ports`.
-4. Mở `tester-1`, brief dùng trình duyệt Orca với profile riêng, ra một ảnh bằng chứng khoanh đỏ.
-5. Chép output JSON thật của `split` / `send` / `wait` / `terminal list` vào `tests/fixtures/`, chạy `bash scripts/pane.sh --self-check`, dọn pane + worktree, ghi bản Orca đã kiểm vào CHANGELOG.
+1. Phase 0 (khối 0.2 của SKILL.md), mở `dev-1` bằng `pane.sh open`; gặp hộp thoại trust thì Enter rồi `pane.sh wait <H> 60000` → `RESULT=idle`.
+2. Giao một brief `T-01` nhỏ có unit test bằng `pane.sh send` → `RESULT=idle … REPORT=fresh` → `scripts/merge.sh` → `STATUS: MERGED`.
+3. `pane.sh send` một câu không ghi file output → `REPORT=none`; giao `T-02` với timeout ngắn → `RESULT=timeout` → `pane.sh wait <H> <ms> <report>` → `RESULT=idle … REPORT=fresh`; chạy lại `scripts/merge.sh` lần nữa → vẫn `MERGED` (không merge lần hai).
+4. Mở pane `app - local` chạy một trang tĩnh, lấy URL bằng `orca ports`.
+5. Mở `tester-1`, brief dùng trình duyệt Orca với profile riêng, ra một ảnh bằng chứng khoanh đỏ.
+6. So output JSON thật của `split` / `send` / `wait` / `terminal list` với `tests/fixtures/` (shape đổi thì chép lại), chạy `bash scripts/pane.sh --self-check` và `bash scripts/merge.sh --self-check`, dọn pane + worktree, ghi bản Orca đã kiểm vào CHANGELOG.
 
 ## Cài
 

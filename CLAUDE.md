@@ -13,7 +13,7 @@ Plugin `howls-orca` (repo + directory keep this name) contains one skill named `
 - Semver: patch = fix, docs, refactor with no behaviour change; minor = new skill/reference/flag/feature, backward-compatible behaviour change; major = changing a JSON schema, a config/env name, the skill name, a CLI flag, or default behaviour.
 - Several changes in one commit ⇒ take the highest level, bump once.
 - Changelog entry: `## [x.y.z] - YYYY-MM-DD` (today, ISO), groups `### Added / Changed / Fixed / Removed`, each line says what changed for the user.
-- Before committing: `bash scripts/pane.sh --self-check`. After an Orca upgrade or a change to `scripts/pane.sh`: rerun the round-trip in the README section "Chạy thử sau khi nâng Orca", refresh `tests/fixtures/*.json` from the real output and record the Orca version in the changelog.
+- Before committing: `bash scripts/pane.sh --self-check`, `bash scripts/merge.sh --self-check` and `bash scripts/init.sh --self-check`. After an Orca upgrade or a change to `scripts/pane.sh`: rerun the round-trip in the README section "Chạy thử sau khi nâng Orca", refresh `tests/fixtures/*.json` from the real output and record the Orca version in the changelog.
 - After committing: `git tag v<version>`.
 - Commit messages follow Conventional Commits, in Vietnamese.
 

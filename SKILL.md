@@ -1,16 +1,16 @@
 ---
 name: pm-orca
-description: 'PM role on Orca: Claude plans and gates, BA runs on an agy Neon pane, dev/tester/devops run on agy/codex panes or muse, Sonnet merger verifies and merges. Triggers: "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev".'
+description: 'PM role on Orca: Claude plans and gates, BA runs on an agy Neon pane, dev/tester/devops run on agy/codex panes or muse, merge.sh verifies and merges. Triggers: "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev".'
 argument-hint: <feature to build>
 metadata:
-  version: "3.0.0"
+  version: "4.0.0"
 ---
 
 # pm-orca
 
 Project override: when `.claude/skills/pm-orca-x-*/SKILL.md` exists in the project, read it first; its rules win over this file.
 
-You run in the root pane (claude) as PM: clarify decisions, coordinate a shared exploration note, dispatch BA (`agy` Neon pane), gate the plan, dispatch Frontier DAG workers, delegate verify+merge to a `sonnet` merger, and report. Workers (`ba`, `dev`, `tester`, `devops`) run in split panes of ONE Orca tab per run (`<slug>`). Drive panes exclusively through `<SKILL_DIR>/scripts/pane.sh` (`pick`, `open`, `send`, `exec`, `find`, `anchor`, `watchdog`) and `<SKILL_DIR>/scripts/init.sh`.
+You run in the root pane (claude) as PM: clarify decisions, coordinate a shared exploration note, dispatch BA (`agy` Neon pane), gate the plan, dispatch Frontier DAG workers, verify and merge every finished code task with `merge.sh`, and report. Workers (`ba`, `dev`, `tester`, `devops`) run in split panes of ONE Orca tab per run (`<slug>`). Drive panes exclusively through `<SKILL_DIR>/scripts/pane.sh` (`pick`, `open`, `send`, `wait`, `exec`, `find`, `anchor`, `watchdog`); `<SKILL_DIR>/scripts/init.sh` sets up `<TEAM>`, `<SKILL_DIR>/scripts/merge.sh` verifies and merges.
 
 Load on demand:
 - Before the first `orca` command or on incidents / merge / cleanup: [references/orca-ops.md](references/orca-ops.md).
@@ -35,8 +35,8 @@ Empty or unreplaced → read the request from the user's message. Still unclear 
    - Vertical-slice task table `ID · role · skill · tier · depends · May edit · Verify` (templates.md § 2), where `Verify` is a fast targeted test command for that slice.
    - `ExitPlanMode` = approval. Rejected → revise drafts and re-enter Plan mode.
 4. **Post-gate activation.** Close the `ba` pane, run `bash <SKILL_DIR>/scripts/init.sh --slug <slug> --branch` (or `--keep-branch` when staying on the current integration branch), and write `<TEAM>/plan.md`, `<TEAM>/config.md`, `<TEAM>/board.md` (templates.md § 2–4).
-5. **Frontier DAG execution.** Dispatch any task whose `depends` are `MERGED` and whose `May edit` does not overlap an `IN_PROGRESS` task, up to `MAX_PARALLEL`. Every brief carries `Current state: read <TEAM>/context.md` + pointers (never copies). On `RESULT=idle`, dispatch a `sonnet` `merger` subagent to verify targeted tests, check scope and merge into `{{INTEGRATION}}` (orca-ops.md § 4). Immediately dispatch newly unblocked frontier tasks.
-6. **Parallel 2-axis integration review & final check.** Once all dev tasks are merged, launch TWO parallel reviewers (`REVIEW-SPEC` ∥ `REVIEW-STD`, ≤400 words each) on `git diff <BASE>...<INTEGRATION>` (two parallel `opus` subagents or two panes on a provider other than the coder). Route all `block` findings into ONE fix brief `REVIEW-FIX-01` → `merger`. Then run ONE final `dev-review check` (full test suite + C1 ≥ 90% + lint + typecheck + build + parity). For a `hard` task whose contract blocks downstream slices, you may optionally run `REVIEW-T-nn` right after that task merges.
+5. **Frontier DAG execution.** Dispatch any task whose `depends` are `MERGED` and whose `May edit` does not overlap an `IN_PROGRESS` or `CHANGES` task, up to `MAX_PARALLEL`. Every brief carries `Current state: read <TEAM>/context.md` + pointers (never copies). On `RESULT=idle REPORT=fresh` with `STATUS: DONE`, run `merge.sh` (orca-ops.md § 4): it checks scope and report, re-runs the targeted `Verify`, merges into `<INTEGRATION>` and checks the merged tip. On `MERGED`, immediately dispatch newly unblocked frontier tasks.
+6. **Parallel 2-axis integration review & final check.** Once all dev tasks are merged, launch TWO parallel reviewers (`REVIEW-SPEC` ∥ `REVIEW-STD`, ≤400 words each) on `git diff <BASE>...<INTEGRATION>` (two parallel `opus` subagents or two panes on a provider other than the coder). Route all `block` findings into ONE fix brief `REVIEW-FIX-01` → `merge.sh`. Then run ONE final `dev-review check` (full test suite + C1 ≥ 90% + lint + typecheck + build + parity). For a `hard` task whose contract blocks downstream slices, you may optionally run `REVIEW-T-nn` right after that task merges.
 7. **Test and deploy (only when switched on in `Team:`).** Start `TC-<module>` in parallel once Gate 1 passes (`happy` fast-path by default unless `normal`/`carefully`). DevOps on → `OPS-PIPE`, `OPS-ENV`, `OPS-DEPLOY-<feature>`; DevOps off + Tester on → `--no-wait` pane `app - local` (URL via `orca ports`). On `ready`, run `RUN-<feature>` → bugs → `FIX-NN` to the owning dev pane → `RETEST-NN` to the same tester (≤3 rounds; round 3 escalates tier). End with `REPORT`.
 8. **Report + cleanup.** Confirm `git log --oneline <BASE>..<INTEGRATION>` and `git diff --stat <BASE>...<INTEGRATION>`, clean up (orca-ops.md § 5), and print ≤20 lines: files · verify commands + exit codes · tasks done · review / tests / bugs · panes closed · worktrees removed / kept. Merging into `<BASE>`, pushing, tagging and prod deploy happen only on explicit user request.
 
@@ -44,7 +44,7 @@ Empty or unreplaced → read the request from the user's message. Still unclear 
 
 When `pm-orchestrate` chooses `executor: pm-orca`, it owns sizing, Step 0.5 questions, the task plan, Gate 1, Gate 2 and the run ledger (`.howl/pm/plans/<slug>.md`, `.howl/pm/runs/<slug>.md`):
 - **Before Gate 1**: run `init.sh --slug <slug>` (no branch switch), open the `ba` pane (`agy` `auto-neon`) and run `BA-<slug>` with Step 0.5 answers + `<TEAM>/context.md`; return the draft paths to `pm-orchestrate` for Gate 1.
-- **After Gate 1**: close the `ba` pane, run `init.sh --slug <slug> --branch` (or `--keep-branch`), then execute Flow steps 5–7 (Frontier DAG, `sonnet` `merger`, parallel 2-axis review, optional Tester / DevOps).
+- **After Gate 1**: close the `ba` pane, run `init.sh --slug <slug> --branch` (or `--keep-branch`), then execute Flow steps 5–7 (Frontier DAG, `merge.sh`, parallel 2-axis review, optional Tester / DevOps).
 - **Single source of state**: skip `plan.md`; `<TEAM>/board.md` holds ONLY `## Panes` and `## Background` (tasks, rulings and decisions live solely in `.howl/pm/runs/<slug>.md`).
 - **End of build/test**: clean up (orca-ops.md § 5) and return `### Return — orca <slug>` (≤20 lines); `pm-orchestrate` continues at Step 5 (Gate 2).
 
@@ -64,7 +64,7 @@ When `pm-orchestrate` chooses `executor: pm-orca`, it owns sizing, Step 0.5 ques
 - **Provider**: always pick via `pane.sh pick` (providers.md § 3). `muse` runs headless via `pane.sh exec`; `claude` runs as a subagent (providers.md § 6).
 - **Label**: `<role> - <provider> <model> - <account>`. The `Panes` table (`Handle` + `Key`) is the source of truth.
 - **Clear rule**: use `pane.sh send --clear` for every new brief that does not continue the pane's previous brief. Use plain `send` only for direct continuations (correction, `FIX-NN` of the pane's own task, `RETEST-NN` of its own `RUN`). On `RESULT=blocked:clear` (orca-ops.md § 3), close the pane and open a fresh one on the same model.
-- **Lifecycle**: open on demand → reuse while idle for same role/model → close as soon as the role finishes (`ba` closes right after Gate 1).
+- **Lifecycle**: open on demand → reuse while idle for same role/model; a `dev-k` / `devops` pane takes its next task only once its current task is `MERGED` (its worktree branch would carry both) → close as soon as the role finishes (`ba` closes right after Gate 1). One agent per pane: another account or model is a new pane (orca-ops.md § 1).
 - **Worktree isolation**: one writing agent per worktree; size each brief for ~10 minutes of work.
 
 ## Principles
@@ -72,7 +72,7 @@ When `pm-orchestrate` chooses `executor: pm-orca`, it owns sizing, Step 0.5 ques
 1. Put instructions in `<TEAM>/briefs/<ID>.md` (≤15 lines) and send ONE sentence pointing at it. Keep briefs self-contained via file pointers (`<TEAM>/context.md`, SRS/Design §, `file:` skill path).
 2. Workers write the brief's output file ending with `STATUS: DONE | BLOCKED — <reason> | NEED_INPUT — <question>` and print only that file path on screen.
 3. **Event-driven waiting**: every hand-over is ONE background Bash command (`pane.sh send` / `pane.sh exec`, or `… & … & wait` for parallel briefs). Never poll or sleep.
-4. **DONE is a claim**: delegate independent verification and merge to a `sonnet` `merger` subagent (orca-ops.md § 4); keep verbose test logs out of PM context.
+4. **DONE is a claim**: an output file counts only with `REPORT=fresh`; `merge.sh` (orca-ops.md § 4) re-checks scope, report and the targeted `Verify` before and after merging, and keeps verbose test logs out of PM context.
 5. **Surface, don't absorb**: report unasked worker design decisions to the user; reject out-of-scope edits before merge.
 6. **Stop for scope changes**: ask the user on SRS gaps, edits outside `May edit`, new dependencies or tier overruns.
 7. **Carry decided constraints forward**: record settled constraints in the ledger / `board.md` and point later briefs at them.
@@ -83,7 +83,7 @@ When `pm-orchestrate` chooses `executor: pm-orca`, it owns sizing, Step 0.5 ques
 
 ### 0.1 Pre-flight
 - Verify `jq`, `git`, `orca` CLI and Orca app ≥ 1.4. Check `git status --short` is clean outside `.howl/` (otherwise ask to commit/stash).
-- Existing `<TEAM>/board.md` → ask resume or new slug. Resume reads `board.md` + `team.env` (+ ledger / `plan.md`), runs `pane.sh find <Key>` per open pane and skips `init.sh`.
+- Existing `<TEAM>/board.md` → ask resume or new slug. Resume reads `board.md` + `team.env` (+ ledger / `plan.md`), runs `pane.sh find <Key>` per open pane, puts a `pane.sh wait` on every `## Background` row still `running` (orca-ops.md § 3; never a second `send`) and skips `init.sh`.
 
 ### 0.2 Initialize `<TEAM>` (ONE command)
 

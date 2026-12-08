@@ -14,12 +14,19 @@
 #                  --clear: first put the pane's agent on a fresh conversation (agy, codex: /clear; another agent → blocked:clear)
 #                  → RESULT=idle (0) | blocked:<reason> (3; blocked:clear = not cleared, the prompt was NOT sent) | timeout (4)
 #                    | not-started (5) | error (1)
-#                    | provider:quota|capacity (6; only with output-file: no fresh STATUS line + provider error on screen)
-#                    followed by PANE=<handle>, so several sends can share one background command
+#                    | provider:quota|capacity (6; only with output-file: no fresh report + provider error on screen)
+#                    followed by PANE=<handle> REPORT=fresh|none, so several sends can share one background command
+#                    REPORT=fresh: output-file was written after this hand-over and ends in a STATUS line; none: it is not
+#                    this turn's report (missing, older than the hand-over, or without a STATUS line)
+#                    with output-file, `send` writes <output-file>.sent: the mark that dates the hand-over
+#   pane.sh wait   <handle> <timeout-ms> [<output-file>]                         (run it as ONE background command)
+#                  waits, sending nothing: for a hand-over already made (its `send` timed out, was stopped, or ran in an
+#                  earlier session; dated by <output-file>.sent), or without a file only for the pane to be idle
+#                  → the RESULT / PANE / REPORT line and exit codes of `send`
 #   pane.sh exec   muse --account <a> --cwd <dir> --prompt-file <file> [--model <m>] [timeout-ms] <output-file>
 #                  (run it as ONE background command) runs `muse exec` headless, events in <output-file>.muse.jsonl
-#                  → RESULT=idle (0: exit 0 + run.terminal.completed + STATUS line) | timeout (4, process tree killed)
-#                    | provider:quota (6; marks muse:<a> out) | error (1) followed by PANE=muse:<a>
+#                  → RESULT=idle (0: exit 0 + run.terminal.completed + fresh report) | timeout (4, process tree killed)
+#                    | provider:quota (6; marks muse:<a> out) | error (1) followed by PANE=muse:<a> REPORT=fresh|none
 #   pane.sh watchdog <PM pane key> [interval-s]          (background, PM inside Orca; key = $ORCA_PANE_KEY) re-prompts a PM turn
 #                                                        that died on an API error; exits after six lookups in a row without the pane
 #   pane.sh find   <tabId>:<leafId>                      → HANDLE=<handle> STATE=live|orphaned (0) | STATE=lost (2)
@@ -57,6 +64,8 @@ W_MARK='[pm-watchdog]'                # opens every watchdog prompt, so a frame 
 # Written raw to the PTY, never as a prompt (--enter): a slash command sent as a prompt starts no turn, and from then on
 # Orca no longer sees the turns of that pane start (every later `send` would answer not-started).
 # Enter goes as its own write a moment later: codex takes a burst of keys for a paste and turns its \r into a newline.
+# There is no `restart`: after an agent exits, agentIdentity stays set (Orca 1.4.287), so nothing tells that a pane is
+# back at its shell; another agent means another pane.
 K_CLEAR=$'\x15/clear'                 # ctrl+u empties the input box, /clear opens a new conversation
 K_CLEAR_AGENTS=' antigravity codex '   # agentIdentity values where that holds (codex-cli 0.167: /new asks for a worktree first)
 # --- account quota texts of `howl agy|gpt|muse quota` (the only place they live) ---------------------------------------
@@ -80,6 +89,16 @@ screen() { "$ORCA" terminal read --terminal "$1" --screen --json 2>/dev/null | j
 provider_error() { # stdin: screen text → capacity | quota | nothing ("Approaching usage limit" banners do not count)
   local s; s=$(grep -vi 'approaching' || true)
   if echo "$s" | grep -qE "$P_CAPACITY"; then echo capacity; elif echo "$s" | grep -qiE "$P_QUOTA"; then echo quota; fi
+}
+fresh_status() { # <output file> [<mark file>] → 0 when the file is this hand-over's report: written after the mark (when one is
+  # given) and carrying a STATUS line in its last three non-empty lines (worker.md: the last line; a closing fence may follow)
+  [ -f "$1" ] || return 1
+  [ -z "${2:-}" ] || [ -n "$(find "$1" -newer "$2" 2>/dev/null)" ] || return 1
+  grep -v '^[[:space:]]*$' "$1" | tail -n 3 | grep '^STATUS:' > /dev/null
+}
+sent_now() { # <output file> → writes <output file>.sent, the mark that dates a hand-over: `send` and `exec` write it, `wait` reads it
+  # (a brief's own write time would not do: a fix round or a status question hands over again without a new brief)
+  mkdir -p "$(dirname "$1")" && date +%s > "$1.sent" || die "cannot write $1.sent"
 }
 api_dead() { # stdin: screen text → 0 when an API error line near the bottom is newer than the last watchdog prompt
   awk -v pat="$P_API" -v mark="$W_MARK" '{ n++; if ($0 ~ pat) e = n; if (index($0, mark)) r = n }
@@ -253,24 +272,35 @@ clear_pane() { # <handle> → 0: the agent is on a fresh conversation | 1: not c
   esac
 }
 
-send_prompt() {
-  local clear=""; [ "${1:-}" = --clear ] && { clear=1; shift; }
-  local h=${1:?handle} prompt=${2:?prompt} timeout=${3:-1200000} file=${4:-} out res mark pe
-  if [ -n "$clear" ] && ! clear_pane "$h"; then echo "RESULT=blocked:clear PANE=$h"; return 3; fi
-  mark=$(mktemp)   # a STATUS line only counts when the output file was written after this hand-over
-  trap "rm -f '$mark'" EXIT   # also when the PM stops a stuck wait
-  out=$("$ORCA" terminal send --terminal "$h" --text "$prompt" --enter --wait-submit 10 --json 2>&1)
-  if [ "$(echo "$out" | jqr "$F_ERR")" = agent_prompt_blocked ]; then echo "RESULT=blocked:agent_prompt_blocked PANE=$h"; return 3; fi
-  if [ "$(echo "$out" | jqr "$F_STARTED")" != true ]; then echo "$out" >&2; echo "RESULT=not-started PANE=$h"; return 5; fi
+await_turn() { # <handle> <timeout-ms> <output file | ""> <mark file | ""> → the RESULT line of `send`, and its exit code
+  local h=$1 timeout=$2 file=$3 mark=$4 res pe rep=none
   res=$("$ORCA" terminal wait --terminal "$h" --for tui-idle --timeout-ms "$timeout" --json 2>&1 | jqr "$F_WAIT")
-  if [ -n "$file" ] && { [ "$res" = idle ] || [ "$res" = timeout ]; } &&
-     ! { [ -n "$(find "$file" -newer "$mark" 2>/dev/null)" ] && tail -n 3 "$file" | grep -q '^STATUS:'; }; then
+  if [ -n "$file" ] && fresh_status "$file" "$mark"; then rep=fresh
+  elif [ -n "$file" ] && { [ "$res" = idle ] || [ "$res" = timeout ]; }; then
     pe=$(screen "$h" | provider_error)
     [ "$res" = timeout ] && [ "$pe" = quota ] && pe=""   # a turn still running only fails on capacity; a quota error ends the turn
     [ -n "$pe" ] && res="provider:$pe"
   fi
-  echo "RESULT=${res:-error} PANE=$h"
+  echo "RESULT=${res:-error} PANE=$h REPORT=$rep"
   case "$res" in idle) return 0 ;; blocked:*) return 3 ;; timeout) return 4 ;; provider:*) return 6 ;; *) return 1 ;; esac
+}
+
+send_prompt() {
+  local clear=""; [ "${1:-}" = --clear ] && { clear=1; shift; }
+  local h=${1:?handle} prompt=${2:?prompt} timeout=${3:-1200000} file=${4:-} out
+  if [ -n "$clear" ] && ! clear_pane "$h"; then echo "RESULT=blocked:clear PANE=$h REPORT=none"; return 3; fi
+  [ -z "$file" ] || sent_now "$file"
+  out=$("$ORCA" terminal send --terminal "$h" --text "$prompt" --enter --wait-submit 10 --json 2>&1)
+  if [ "$(echo "$out" | jqr "$F_ERR")" = agent_prompt_blocked ]; then echo "RESULT=blocked:agent_prompt_blocked PANE=$h REPORT=none"; return 3; fi
+  if [ "$(echo "$out" | jqr "$F_STARTED")" != true ]; then echo "$out" >&2; echo "RESULT=not-started PANE=$h REPORT=none"; return 5; fi
+  await_turn "$h" "$timeout" "$file" "${file:+$file.sent}"
+}
+
+wait_turn() { # see the header: the waiting half of `send`, for a turn this call did not start
+  local h=${1:-} timeout=${2:-} file=${3:-}
+  [ $# -eq 2 ] || [ $# -eq 3 ] || die "wait: wait <handle> <timeout-ms> [<output-file>]"
+  case "$timeout" in *[!0-9]*|'') die "wait: timeout-ms must be a number, got '$timeout'" ;; esac
+  await_turn "$h" "$timeout" "$file" "${file:+$file.sent}"   # no .sent file (never handed over by `send`) → REPORT=none
 }
 
 # --- muse exec events (`muse exec --json`, Muse Code 1.4.25; the only place their shape lives) ----------------------
@@ -278,18 +308,18 @@ send_prompt() {
 F_MUSE_DONE='select(.payload.kind? == "run_terminal") | .payload.terminal // "completed"'
 F_MUSE_FAIL='select(.payload.kind? == "run_terminal" and (.payload.terminal // "completed") != "completed") | .payload.reason // empty'
 P_MUSE_QUOTA='API error 402|spend limit|billing_error|no_allowance'   # any case, with P_QUOTA
-muse_result() { # <exit code> <events file> <output file> [timedout] → idle | timeout | provider:quota | error
+muse_result() { # <exit code> <events file> <output file> [timedout] [<mark file>] → idle | timeout | provider:quota | error
   local rc=$1 ev=$2 file=$3 done
   [ -n "${4:-}" ] && { echo timeout; return; }
   if jq -r "$F_MUSE_FAIL" "$ev" 2>/dev/null | grep -qiE "$P_MUSE_QUOTA|$P_QUOTA"; then echo provider:quota; return; fi
   done=$(jq -r "$F_MUSE_DONE" "$ev" 2>/dev/null | tail -1)
   # exit 0 without run.terminal.completed is not success
-  if [ "$rc" -eq 0 ] && [ "$done" = completed ] && grep -v '^[[:space:]]*$' "$file" 2>/dev/null | tail -1 | grep -q '^STATUS:'; then
+  if [ "$rc" -eq 0 ] && [ "$done" = completed ] && fresh_status "$file" "${5:-}"; then
     echo idle
   else echo error; fi
 }
 exec_muse() {
-  local who=${1:-} acct="" cwd="" pf="" model="" timeout=1200000 file="" ev rc res pid dog tmo
+  local who=${1:-} acct="" cwd="" pf="" model="" timeout=1200000 file="" ev rc res pid dog tmo rep=none
   [ "$who" = muse ] || die "exec: only 'exec muse' is supported"; shift
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -302,7 +332,7 @@ exec_muse() {
   [ -n "$acct" ] && [ -d "$cwd" ] && [ -f "$pf" ] && [ -n "$file" ] ||
     die "exec: exec muse --account <a> --cwd <dir> --prompt-file <file> [--model <m>] [timeout-ms] <output-file>"
   case "$timeout" in *[!0-9]*|'') die "exec: timeout-ms must be a number, got '$timeout'" ;; esac
-  ev="$file.muse.jsonl"; tmo=$(mktemp); rm -f "$tmo"
+  ev="$file.muse.jsonl"; tmo=$(mktemp); rm -f "$tmo"; sent_now "$file"
   set -m   # own process groups: a timeout kills muse and every child it started
   ( eval "$("${HOWL:-howl}" muse env "$acct")" && cd "$cwd" &&
     exec muse exec --json --prompt-file "$pf" --disable-approval --trust-workspace --workspace "$cwd" \
@@ -315,12 +345,12 @@ exec_muse() {
   trap "kill -TERM -- -$pid -$dog 2>/dev/null; rm -f '$tmo'" EXIT   # the PM stopping the command stops muse too
   exec 3>&2 2>/dev/null; wait "$pid"; rc=$?; exec 2>&3 3>&-   # no "Terminated" job notice on a timeout
   kill -TERM -- -"$dog" 2>/dev/null
-  res=$(muse_result "$rc" "$ev" "$file" "$([ -f "$tmo" ] && echo 1)")
+  res=$(muse_result "$rc" "$ev" "$file" "$([ -f "$tmo" ] && echo 1)" "$file.sent"); fresh_status "$file" "$file.sent" && rep=fresh
   case "$res" in
     provider:quota) mark_out "muse:$acct" all ;;
     error) echo "pane.sh: exec: muse exit $rc; $(tail -1 "$ev.stderr" 2>/dev/null)" >&2 ;;
   esac
-  echo "RESULT=$res PANE=muse:$acct"
+  echo "RESULT=$res PANE=muse:$acct REPORT=$rep"
   case "$res" in idle) return 0 ;; timeout) return 4 ;; provider:*) return 6 ;; *) return 1 ;; esac
 }
 
@@ -459,6 +489,46 @@ self_check() {
   a yes 'command agy --prompt-interactive "do it"'
   a yes 'cat brief.md | command agy'
   a yes 'command agy acp'
+  f() { # f <name> <yes|no: fresh_status> <output file> [<mark file>]
+    local name=$1 want=$2 got=no; shift 2
+    fresh_status "$@" && got=yes
+    [ "$got" = "$want" ] || { echo "fail $name: got '$got', want '$want'"; exit 1; }
+    n=$((n + 1))
+  }
+  local d; d=$(mktemp -d)   # a report counts when it ends in a STATUS line and is newer than the hand-over's mark
+  printf 'report\nSTATUS: DONE\n\n\n' > "$d/new"; printf 'report\nSTATUS: DONE\n' > "$d/old"; printf 'report\n' > "$d/nostatus"
+  : > "$d/mark"; touch -t 201001010000 "$d/mark"; touch -t 200001010000 "$d/old"
+  f fresh-new      yes "$d/new" "$d/mark"
+  f fresh-stale    no  "$d/old" "$d/mark"
+  f fresh-nostatus no  "$d/nostatus" "$d/mark"
+  f fresh-missing  no  "$d/none" "$d/mark"
+  f fresh-nomark   yes "$d/old"
+  [ "$(muse_result 0 "$fx/muse-exec-ok.jsonl" "$d/old" "" "$d/mark")" = error ] || { echo "fail muse-stale: a report older than the run counted"; exit 1; }
+  n=$((n + 1))
+  w() { # w <name> <wait fixture> <screen fixture> <expected RESULT line> <function> <args...>; a stub answers for Orca
+    local name=$1 want=$4 got; export WAIT_FX="$fx/$2" SCREEN_FX="$fx/$3"; shift 4
+    got=$(ORCA="$d/orca" "$@")
+    [ "$got" = "$want" ] || { echo "fail $name: got '$got', want '$want'"; exit 1; }
+    n=$((n + 1))
+  }
+  printf '#!/bin/sh\ncase "$2" in send) cat "$SEND_FX" ;; wait) cat "$WAIT_FX" ;; read) cat "$SCREEN_FX" ;; esac\n' > "$d/orca"; chmod +x "$d/orca"
+  export SEND_FX="$fx/send.json"
+  w turn-fresh       wait-idle.json    screen-api.json   "RESULT=idle PANE=h REPORT=fresh"              await_turn h 1 "$d/new" "$d/mark"
+  w turn-stale       wait-idle.json    screen-api.json   "RESULT=idle PANE=h REPORT=none"               await_turn h 1 "$d/old" "$d/mark"
+  w turn-quota       wait-idle.json    screen-quota.json "RESULT=provider:quota PANE=h REPORT=none"     await_turn h 1 "$d/old" "$d/mark"
+  w turn-fresh-quota wait-idle.json    screen-quota.json "RESULT=idle PANE=h REPORT=fresh"              await_turn h 1 "$d/new" "$d/mark"
+  w turn-running     wait-timeout.json screen-quota.json "RESULT=timeout PANE=h REPORT=none"            await_turn h 1 "$d/old" "$d/mark"
+  w turn-capacity    wait-timeout.json screen-503.json   "RESULT=provider:capacity PANE=h REPORT=none"  await_turn h 1 "$d/old" "$d/mark"
+  w turn-nofile      wait-blocked.json screen-quota.json "RESULT=blocked:agent-trust-workspace PANE=h REPORT=none" await_turn h 1 "" ""
+  # a fix round: the pane's earlier report is on disk when the next hand-over goes out, and must not count for it
+  printf 'round 1\nSTATUS: DONE\n' > "$d/rep"; touch -t 201001010000 "$d/rep"
+  w seq-send-fixround wait-timeout.json screen-api.json "RESULT=timeout PANE=h REPORT=none" send_prompt h "fix it" 1 "$d/rep"
+  w seq-wait-fixround wait-timeout.json screen-api.json "RESULT=timeout PANE=h REPORT=none" wait_turn h 1 "$d/rep"
+  touch -t 201501010000 "$d/rep.sent"; printf 'round 2\nSTATUS: DONE\n' > "$d/rep"
+  w seq-wait-fixed    wait-idle.json    screen-api.json "RESULT=idle PANE=h REPORT=fresh"   wait_turn h 1 "$d/rep"
+  w seq-wait-unsent   wait-idle.json    screen-api.json "RESULT=idle PANE=h REPORT=none"    wait_turn h 1 "$d/new"
+  w seq-wait-ready    wait-idle.json    screen-api.json "RESULT=idle PANE=h REPORT=none"    wait_turn h 1
+  rm -rf "$d"
   [ "$n" -gt 0 ] || { echo "self-check: no fixtures in $fx"; exit 1; }
   echo "self-check: ok ($n filters)"
 }
@@ -467,10 +537,11 @@ case "${1:-}" in
   open) shift; open_pane "$@" ;;
   pick) shift; pick_quota "$@" ;;
   send) shift; send_prompt "$@" ;;
+  wait) shift; wait_turn "$@" ;;
   exec) shift; exec_muse "$@" ;;
   watchdog) shift; watchdog "$@" ;;
   find) shift; find_pane "$@" ;;
   anchor) shift; anchor_pane "$@" ;;
   --self-check) self_check ;;
-  *) sed -n '2,29p' "$0" >&2; exit 64 ;;
+  *) awk 'NR > 1 { if (/^#/) print; else exit }' "$0" >&2; exit 64 ;;   # the header comment
 esac

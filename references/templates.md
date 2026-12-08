@@ -20,6 +20,8 @@ Workers start with a clean context: point at files rather than copying content, 
 - Output: <TEAM>/<reports|reviews>/<ID>.md — files · commands + exit codes · unasked decisions · open questions with `Recommended:` · last line STATUS: DONE | BLOCKED — <reason> | NEED_INPUT — <question>
 ```
 
+`Prepare` (dev / devops): `git merge <INTEGRATION>` whenever the worktree existed before this brief (pane reuse, fix round) or `Depends` is not `-`; `nothing` only for the first task of a worktree just created from `<INTEGRATION>`.
+
 | ID | Pane | Skill | When | Notes / report lines |
 |---|---|---|---|---|
 | `BA-<slug>` | `ba` (`auto-neon`) | `ba-srs`, optional `ba-design`, `ba-ui` | before Gate 1 (when BA docs needed) | cwd `<ROOT>`, writes `.howl/ba/*` drafts only, **no commit**; M/CRUD single-module writes 1 SRS with inline `## Technical notes & Test seams` (+ `DESIGN.md` diff if UI); L writes SRS + Design (+ `DESIGN.md` diff); returns counts + open questions with `Recommended:` |
@@ -27,7 +29,7 @@ Workers start with a clean context: point at files rather than copying content, 
 | `REVIEW-SPEC` | reviewer 1 (parallel) | `dev-review review --axis spec` | after all dev tasks merge | cwd `<ROOT>`, read-only; `git diff <BASE>...<INTEGRATION>` vs SRS, Design, `DESIGN.md`; **≤400 words**; findings `block` / `nit` |
 | `REVIEW-STD` | reviewer 2 (parallel) | `dev-review review --axis standards` | after all dev tasks merge | cwd `<ROOT>`, read-only; `git diff <BASE>...<INTEGRATION>` vs repo standards, `security.md`, Fowler smell baseline; **≤400 words** |
 | `REVIEW-T-nn` | `dev-k`, provider ≠ coder | `dev-review review` | optional, `hard` contract task only | cwd `<ROOT>`, read-only; `git diff <merge-base>..<merge commit>` |
-| `REVIEW-FIX-01` | `dev-k` | `dev-implement` | when `REVIEW-SPEC` / `REVIEW-STD` have `block` | 1 dev fixes all `block` findings in one pass, commits on worktree branch → `merger` |
+| `REVIEW-FIX-01` | `dev-k` | `dev-implement` | when `REVIEW-SPEC` / `REVIEW-STD` have `block` | 1 dev fixes all `block` findings in one pass, commits on worktree branch → `merge.sh` |
 | `FIX-NN` | owning `dev-k` | `dev-bugfix batch bug-NN` | tester bugs | writes `.howl/dev/fixes/fix-NN.md` (`answers: bug-NN`); regression test line |
 | `TC-<module>` | `tester-k` | `tester-testcase` | tester on | level from `Team:` (`happy` uses fast-path); SRS + design only |
 | `RUN-<feature>` | `tester-k` | `tester-run`, `tester-evidence` | tester on | App + Browser; bug batch `bug-NN` assigned by PM |
@@ -53,7 +55,7 @@ Constraints: <decided facts every brief carries>
 Out of scope: <...>
 ```
 
-Tasks run as a **Frontier DAG**: any task whose `Depends` are `MERGED` and whose `May edit` is disjoint from running tasks dispatches immediately (up to `MAX_PARALLEL`).
+Tasks run as a **Frontier DAG**: any task whose `Depends` are `MERGED` and whose `May edit` is disjoint from every `IN_PROGRESS` and `CHANGES` task dispatches immediately (up to `MAX_PARALLEL`).
 
 ## 3. Config — `<TEAM>/config.md`
 
@@ -84,9 +86,9 @@ Updated: <time>
 ## Tasks (standalone pm-orca only)
 | Task | Pane | Tier | Depends | Status | Fix round |
 |------|------|------|---------|--------|-----------|
-Status: TODO → IN_PROGRESS → MERGED (failed verify / conflict → CHANGES)
+Status: TODO → IN_PROGRESS → MERGED · merge.sh REJECTED / CONFLICT → CHANGES (Fix round + 1) → MERGED
 
 ## Decisions (standalone pm-orca only: user answers, constraints, unasked worker decisions, provider switches, cleanup)
 ```
 
-`Key` = `KEY=` from `pane.sh open` (used by `pane.sh find` after an app restart). Pane state: `open | closed`. Background state: `running | returned | timeout`.
+`Key` = `KEY=` from `pane.sh open` (used by `pane.sh find` after an app restart). Pane state: `open | closed`. Background state: `running | returned | timeout`. Task status `CHANGES` = `merge.sh` answered `REJECTED` / `CONFLICT` and the fix is with the same pane; fix round 3 goes one tier up (close the pane, open a new one on the same worktree), and a task still not `MERGED` after it → ask the user. In the `pm-orchestrate` ledger: `TODO` = `todo`, `IN_PROGRESS` / `CHANGES` = `doing (<owner>)`, `MERGED` = `done`.
