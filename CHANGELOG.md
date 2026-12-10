@@ -20,14 +20,14 @@ Sửa các lỗ hổng vận hành của script và tài liệu rút ra từ đ�
 - `MAX_PARALLEL` (3) được quy định rõ là tổng số pane đang mở cộng số subagent đang chạy, ghi đè hạn mức subagent chung.
 - Làm rõ `--pick claude` là chọn nhóm model Claude (opus/sonnet) trên pane `agy`, còn `PROVIDER=claude` mới điều phối subagent Claude Code.
 - Subagent `claude` (`references/providers.md` § 6) phải `touch <report>.sent` trước mỗi lệnh `Agent` / `SendMessage` để xét `REPORT=fresh`, và luôn mở subagent mới qua `Agent` cho brief mới (`SendMessage` chỉ dùng cho vòng sửa của cùng brief).
-- Lệnh `Verify` trong bảng task và brief phải giữ các giới hạn test runner của user hoặc repo (ví dụ `--maxWorkers=4`), yêu cầu dòng `RED: <cmd> exit <n>` / `GREEN: <cmd> exit 0` có dấu hai chấm khớp `--require '^(- )?RED:'` / `'^(- )?GREEN:'`.
+- Lệnh `Verify` trong bảng task và brief phải giữ các giới hạn chạy test của user và repo, yêu cầu dòng `RED: <cmd> exit <n>` / `GREEN: <cmd> exit 0` có dấu hai chấm khớp `--require '^(- )?RED:'` / `'^(- )?GREEN:'`.
 - `assets/worker.md` bắt buộc worker chờ mọi lệnh nền đã bật chạy xong và commit xong rồi mới ghi file report ở bước cuối cùng của lượt.
 
 ### Fixed
 
 - `pane.sh send` và `pane.sh wait` (khi có truyền file output) tiếp tục chờ tới `<timeout-ms>` nếu Orca báo `idle` lúc `REPORT=none` nhưng màn hình terminal vẫn còn dấu hiệu agent đang làm việc (`esc to cancel`, spinner, `Running (`, khay tác vụ nền `running`, bộ đếm task/subagent), tránh trả `RESULT=idle REPORT=none` sớm giữa lượt.
 - `scripts/merge.sh` loại trừ `.howl/` khi kiểm tra thay đổi tracked chưa commit trên `<ROOT>` (`:(exclude).howl/`), không còn báo `BLOCKED` khi sổ trạng thái của PM trong `.howl/` vừa đổi.
-- `scripts/merge.sh` thoát mã `64` kèm thông báo lỗi ra `stderr` (không in `STATUS:`, không trả `REJECTED` sai về worker) khi lệnh `--verify` trong worktree trả mã `126` hoặc `127` (không tìm thấy lệnh hoặc file không có quyền thực thi).
+- `scripts/merge.sh` khi `--verify` trong worktree trả mã `126` hoặc `127` chỉ thoát mã `64` (báo lỗi gọi sai ra `stderr`, không in `STATUS:`) nếu từ đầu tiên của `--verify` không tìm thấy qua `command -v` trong worktree; nếu lệnh runner tồn tại nhưng trả `126`/`127` (ví dụ thiếu dependency test trong worktree) thì vẫn trả `REJECTED` về worker, và cả hai nhánh đều ghi thông báo kết quả vào `--log`.
 - `scripts/merge.sh` chỉ bắt đầu trích xuất `unasked decisions` từ tiêu đề markdown (`# Unasked decisions`) hoặc dòng khoá có dấu hai chấm (`Unasked decisions:`), không còn bắt nhầm câu văn xuôi nhắc cụm từ này ở phần trên của report.
 - `pane.sh watchdog` chỉ được khởi động trong phiên Bash-tool và bị cấm dưới harness JS REPL (nơi tiến trình nền chạy vô hạn giữ công cụ chờ của PM không trả về).
 

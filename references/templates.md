@@ -16,7 +16,7 @@ Workers start with a clean context: point at files rather than copying content, 
 - Sources: <ROOT>/.howl/ba/srs/<slug>.md §<n> · <ROOT>/.howl/ba/design/<slug>.md §<n> | none
 - App: <test URL | local command> · Browser: <orca (profile <id>) | playwright>   (tester or runtime bug repro only)
 - Prepare: <git merge <INTEGRATION> | nothing>
-- Verify: <fast targeted test + typecheck command, honouring user/repo test-runner limits> · report lines: <the ID table's lines>
+- Verify: <fast targeted test + typecheck command, honouring the user's and repo's test-run limits> · report lines: <the ID table's lines>
 - Output: <TEAM>/<reports|reviews>/<ID>.md — files · commands + exit codes · unasked decisions · open questions with `Recommended:` · last line STATUS: DONE | BLOCKED — <reason> | NEED_INPUT — <question>
 ```
 
@@ -25,7 +25,7 @@ Workers start with a clean context: point at files rather than copying content, 
 | ID | Pane | Skill | When | Notes / report lines |
 |---|---|---|---|---|
 | `BA-<slug>` | `ba` (`auto-neon`) | `ba-srs`, optional `ba-design`, `ba-ui` | before Gate 1 (when BA docs needed) | cwd `<ROOT>`, writes `.howl/ba/*` drafts only, **no commit**; M/CRUD single-module writes 1 SRS with inline `## Technical notes & Test seams` (+ `DESIGN.md` diff if UI); L writes SRS + Design (+ `DESIGN.md` diff); returns counts + open questions with `Recommended:` |
-| `T-nn` | `dev-k` | `dev-implement` | every code task | vertical slice; targeted `Verify` command (honouring user/repo runner limits, e.g. `--maxWorkers=4`); no `.howl/dev/plans/` file; literal `RED: <cmd> exit <n>` and `GREEN: <cmd> exit 0` lines; commits on worktree branch |
+| `T-nn` | `dev-k` | `dev-implement` | every code task | vertical slice; targeted `Verify` command (§ 1 Verify); no `.howl/dev/plans/` file; literal `RED: <cmd> exit <n>` and `GREEN: <cmd> exit 0` lines; commits on worktree branch |
 | `REVIEW-SPEC` | reviewer 1 (parallel) | `dev-review review --axis spec` | after all dev tasks merge | cwd `<ROOT>`, read-only; `git diff <BASE>...<INTEGRATION>` vs SRS, Design, `DESIGN.md`; **≤400 words**; findings `block` / `nit` |
 | `REVIEW-STD` | reviewer 2 (parallel) | `dev-review review --axis standards` | after all dev tasks merge | cwd `<ROOT>`, read-only; `git diff <BASE>...<INTEGRATION>` vs repo standards, `security.md`, Fowler smell baseline; **≤400 words** |
 | `REVIEW-T-nn` | `dev-k`, provider ≠ coder | `dev-review review` | optional, `hard` contract task only | cwd `<ROOT>`, read-only; `git diff <merge-base>..<merge commit>` |
@@ -55,7 +55,7 @@ Constraints: <decided facts every brief carries>
 Out of scope: <...>
 ```
 
-Tasks run as a **Frontier DAG**: any task whose `Depends` are `MERGED` and whose `May edit` is disjoint from every `IN_PROGRESS` and `CHANGES` task dispatches immediately (up to `MAX_PARALLEL`, open panes + running subagents combined). `Verify (targeted)` must include any user or repo test-runner limits (e.g. `--maxWorkers=4`).
+Tasks run as a **Frontier DAG**: any task whose `Depends` are `MERGED` and whose `May edit` is disjoint from every `IN_PROGRESS` and `CHANGES` task dispatches immediately (up to `MAX_PARALLEL`, SKILL.md § Configuration). `Verify (targeted)` follows § 1 Verify.
 
 ## 3. Config — `<TEAM>/config.md`
 

@@ -70,6 +70,21 @@ lock() { # mkdir is the lock; a lock whose pid is dead is taken over, a live one
   done
   echo $$ > "$LOCK/pid"; trap 'rm -rf "$LOCK"' EXIT
 }
+first_word() { # <cmd> → first shell word of cmd, unquoted, without running it
+  V=$1 awk 'BEGIN {
+    s = ENVIRON["V"]; sub(/^[[:space:]]+/, "", s)
+    for (i = 1; i <= length(s); i++) {
+      c = substr(s, i, 1)
+      if (q == "\047") { if (c == "\047") q = ""; else w = w c }
+      else if (q == "\"") { if (c == "\"") q = ""; else if (c == "\\" && substr(s, i + 1, 1) ~ /["\\$`]/) w = w substr(s, ++i, 1); else w = w c }
+      else if (c == "\047" || c == "\"") q = c
+      else if (c == "\\" && i < length(s)) w = w substr(s, ++i, 1)
+      else if (c ~ /[[:space:];|&()]/) break
+      else w = w c
+    }
+    print w
+  }'
+}
 run() { # <label> <dir> <cmd> → runs cmd in dir (output → LOG), notes "<label>: <cmd> → exit <n>", returns that exit
   local rc; echo "--- $1: $3" >> "$LOG"
   ( cd "$2" && bash -c "$3" ) >> "$LOG" 2>&1; rc=$?
@@ -136,11 +151,13 @@ merge() {
   note "report: STATUS DONE, skills line, $n required lines"
 
   run "verify (worktree)" "$WT" "$VERIFY"; rc=$?
-  case "$rc" in
-    0) ;;
-    126|127) echo "merge.sh: bad --verify: command not found/not executable (exit $rc, log $LOG)" >&2; exit 64 ;;
-    *) reject "verify failed in worktree: exit $rc (log $LOG)" ;;
-  esac
+  if [ "$rc" -ne 0 ]; then
+    if { [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; } && ! (cd "$WT" && command -v -- "$(first_word "$VERIFY")" >/dev/null 2>&1); then
+      x="merge.sh: bad --verify: command not found/not executable (exit $rc, log $LOG)"
+      echo "$x" >&2; { echo "$x"; printf '%s' "$DETAIL"; } >> "$LOG"; exit 64
+    fi
+    reject "verify failed in worktree: exit $rc (log $LOG)"
+  fi
 
   echo "--- merge $short" >> "$LOG"
   git -C "$ROOT" merge --no-ff --no-edit -m "$MSG" "$SIDE" >> "$LOG" 2>&1; rc=$?
@@ -295,10 +312,23 @@ self_check() {
   go --may-edit 'src/*' --verify no_such_merge_verify_cmd_xyz 2>"$tmp/err"
   want bad-verify-127 64 ""
   case "$(cat "$tmp/err")" in *"bad --verify: command not found/not executable"*) ;; *) fail bad-verify-127 "$(cat "$tmp/err")" "bad --verify: command not found/not executable" ;; esac
+  is bad-verify-127 "bad --verify in log" -n "$(grep -F -- "bad --verify: command not found/not executable (exit 127" "$LG")"
+  : > "$LG"
   printf '#!/bin/sh\nexit 0\n' > "$tmp/noexec.sh" && chmod 644 "$tmp/noexec.sh"
   go --may-edit 'src/*' --verify "\"$tmp/noexec.sh\"" 2>"$tmp/err"
   want bad-verify-126 64 ""
   case "$(cat "$tmp/err")" in *"bad --verify: command not found/not executable"*) ;; *) fail bad-verify-126 "$(cat "$tmp/err")" "bad --verify: command not found/not executable" ;; esac
+  is bad-verify-126 "bad --verify in log" -n "$(grep -F -- "bad --verify: command not found/not executable (exit 126" "$LG")"
+  printf '#!/bin/sh\nno_such_merge_dep_xyz\n' > "$T/src/run.sh" && chmod 755 "$T/src/run.sh"
+  git -C "$T" add src/run.sh && git -C "$T" commit -qm run.sh
+  : > "$LG"
+  go --may-edit 'src/*' --verify './src/run.sh --flag'
+  want verify-inner-127 3 "STATUS: REJECTED — verify failed in worktree: exit 127"
+  is verify-inner-127 "STATUS in log" -n "$(grep -xF -- "$first" "$LG")"
+  : > "$LG"
+  go --may-edit 'src/*' --verify "sh -c '\"$tmp/noexec.sh\"'"
+  want verify-inner-126 3 "STATUS: REJECTED — verify failed in worktree: exit 126"
+  is verify-inner-126 "STATUS in log" -n "$(grep -xF -- "$first" "$LG")"
   head_is "$pre" || fail bad-verify "root HEAD moved" "root HEAD unchanged"
 
   repo moved; put "$T" src/a.txt a   # the check commits on the merged tip, then fails: that merge is no longer ours to undo
