@@ -1,0 +1,1 @@
+{"id":"req","ok":true,"result":{"wait":{"handle":"term_x","condition":"tui-idle","satisfied":false,"status":"running","exitCode":null,"blockedReason":"agent-update-prompt"}},"_meta":{"runtimeId":"rt"}}

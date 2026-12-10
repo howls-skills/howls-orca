@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # pane.sh — the one place in pm-orca that knows the JSON shapes of the Orca CLI.
-#   pane.sh open   --mode in-orca|new-tab|split [--anchor <handle>] [--direction vertical|horizontal]
+#   pane.sh open   --mode in-orca|new-tab|split [--anchor [ANCHOR=]<handle>] [--direction vertical|horizontal]
 #                  --root <ROOT> --slug <slug> --cwd <dir> --cmd '<agent start command>' --title '<pane label>'
-#                  --pick gemini|claude   (agent pane: runs `pick` first; --cmd must start the picked `howl agy|gpt env <account>)`)
+#                  --pick gemini|claude   (agent pane: runs `pick` first; --cmd must start the picked `howl agy|gpt env <account>)`;
+#                                          auto-accepts agent-trust-workspace in <ROOT>, <ROOT>/.howl, <ROOT>/.howl/.wt/<slug>-*)
 #                  [--no-wait]   (a pane that runs no agent, e.g. `app - local`; needs no --pick)
 #                  → PANE=<handle> KEY=<tabId>:<leafId> READY=idle|blocked:<reason>|timeout|unknown PROVIDER=<p> ACCOUNT=<a>
 #                  | PANE=none PROVIDER=claude ACCOUNT=subagent (7: no pane, do it as a claude subagent) | die (1)
@@ -18,7 +19,8 @@
 #                    followed by PANE=<handle> REPORT=fresh|none, so several sends can share one background command
 #                    REPORT=fresh: output-file was written after this hand-over and ends in a STATUS line; none: it is not
 #                    this turn's report (missing, older than the hand-over, or without a STATUS line)
-#                    with output-file, `send` writes <output-file>.sent: the mark that dates the hand-over
+#                    with output-file, `send` writes <output-file>.sent (the mark that dates the hand-over) and keeps
+#                    waiting until timeout while Orca says idle without a fresh report and the screen still shows work
 #   pane.sh wait   <handle> <timeout-ms> [<output-file>]                         (run it as ONE background command)
 #                  waits, sending nothing: for a hand-over already made (its `send` timed out, was stopped, or ran in an
 #                  earlier session; dated by <output-file>.sent), or without a file only for the pane to be idle
@@ -59,6 +61,7 @@ F_SCREEN='(.result.terminal.tail // []) | map(select(length > 0)) | .[-15:] | jo
 P_CAPACITY='\(code 503\)|No capacity available|Model unavailable|overloaded_error|API Error: (503|529)'   # case-sensitive
 P_QUOTA='quota|rate limit|usage limit|resource[ _]exhausted'                                                # any case
 P_API='^[^[:alnum:]]*API Error'       # the line Claude Code prints when a turn dies; not a sentence that mentions one
+P_RUNNING='^(esc to cancel|[[:space:]]*(⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏|⣾|⣽|⣻|⢿|⡿|⣟|⣯|⣷) |(●|○) Running \(|  ● \[[0-9:]+\] .+ running$)|[1-9][0-9]* (task\(s\) · /tasks|subagent\(s\))|· esc to (cancel|interrupt)'
 W_MARK='[pm-watchdog]'                # opens every watchdog prompt, so a frame shows whether an error is newer than it
 # --- keys that put a worker's agent on a fresh conversation, by agent identity (the only place they live) -----------
 # Written raw to the PTY, never as a prompt (--enter): a slash command sent as a prompt starts no turn, and from then on
@@ -85,7 +88,9 @@ F_ANCHOR='def leaves(d): if type == "object" then (if .type == "terminal" then {
 
 die() { echo "pane.sh: $*" >&2; exit 1; }
 jqr() { jq -r "$@" 2>/dev/null || true; }
+now_ms() { jq -n 'now * 1000 | floor'; }
 screen() { "$ORCA" terminal read --terminal "$1" --screen --json 2>/dev/null | jqr "$F_SCREEN"; }
+screen_running() { grep -qE "$P_RUNNING"; }
 provider_error() { # stdin: screen text → capacity | quota | nothing ("Approaching usage limit" banners do not count)
   local s; s=$(grep -vi 'approaching' || true)
   if echo "$s" | grep -qE "$P_CAPACITY"; then echo capacity; elif echo "$s" | grep -qiE "$P_QUOTA"; then echo quota; fi
@@ -182,6 +187,17 @@ clear_known() { # <agentIdentity> → 0 when K_CLEAR works for that agent
 keyrow() { # <tabId>:<leafId> → the pane's row of `terminal list`
   "$ORCA" terminal list --json 2>/dev/null | jq -c --arg t "${1%%:*}" --arg l "${1#*:}" --arg k "$1" "$F_KEYROW" 2>/dev/null | head -1
 }
+trusted_cwd() { # <root> <slug> <cwd> → 0 when `open` may auto-accept agent-trust-workspace (orca-ops.md § 3)
+  local r=${1%/} s=$2 c=${3%/} rest
+  [ -n "$r" ] || return 1
+  case "$c" in
+    *"/.."*|*"/./"*) return 1 ;;
+    "$r"|"$r/.howl") return 0 ;;
+    "$r/.howl/.wt/$s-"*) [ -n "$s" ] || return 1; rest=${c#"$r/.howl/.wt/$s-"}
+      case "$rest" in ""|*/*) return 1 ;; esac; return 0 ;;
+  esac
+  return 1
+}
 
 open_pane() {
   local mode="" anchor="" dir="horizontal" root="" slug="" cwd="" cmd="" title="" nowait="" out h leaf key ready i src n0=""
@@ -189,7 +205,7 @@ open_pane() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-wait) nowait=1; shift; continue ;;
-      --mode) mode=$2 ;; --anchor) anchor=$2 ;; --direction) dir=$2 ;; --root) root=$2 ;; --slug) slug=$2 ;;
+      --mode) mode=$2 ;; --anchor) anchor=${2#ANCHOR=} ;; --direction) dir=$2 ;; --root) root=$2 ;; --slug) slug=$2 ;;
       --cwd) cwd=$2 ;; --cmd) cmd=$2 ;; --title) title=$2 ;; --pick) want=$2 ;; *) die "open: unknown flag $1" ;;
     esac
     shift 2
@@ -248,6 +264,10 @@ open_pane() {
       sleep 2
     done
     ready=$("$ORCA" terminal wait --terminal "$h" --for tui-idle --timeout-ms 90000 --json 2>&1 | jqr "$F_WAIT")
+    if [ "$ready" = "blocked:agent-trust-workspace" ] && trusted_cwd "$root" "$slug" "$cwd"; then
+      "$ORCA" terminal send --terminal "$h" --enter --json >/dev/null 2>&1
+      ready=$("$ORCA" terminal wait --terminal "$h" --for tui-idle --timeout-ms 60000 --json 2>&1 | jqr "$F_WAIT")
+    fi
   fi
   "$ORCA" terminal set-pane-title --terminal "$h" --title "$title" --json >/dev/null 2>&1
   key=$("$ORCA" terminal list --json 2>/dev/null | jqr --arg h "$h" "$F_ROW | \"\(.tabId):\(.leafId)\"")
@@ -273,11 +293,25 @@ clear_pane() { # <handle> → 0: the agent is on a fresh conversation | 1: not c
 }
 
 await_turn() { # <handle> <timeout-ms> <output file | ""> <mark file | ""> → the RESULT line of `send`, and its exit code
-  local h=$1 timeout=$2 file=$3 mark=$4 res pe rep=none
-  res=$("$ORCA" terminal wait --terminal "$h" --for tui-idle --timeout-ms "$timeout" --json 2>&1 | jqr "$F_WAIT")
+  local h=$1 timeout=$2 file=$3 mark=$4 end rem s res scr="" pe rep=none
+  end=$(( $(now_ms) + timeout )); rem=$timeout
+  while :; do
+    res=$("$ORCA" terminal wait --terminal "$h" --for tui-idle --timeout-ms "$rem" --json 2>&1 | jqr "$F_WAIT")
+    [ -n "$file" ] && [ "$res" = idle ] && ! fresh_status "$file" "$mark" || break
+    scr=$(screen "$h")
+    printf '%s\n' "$scr" | screen_running || break
+    rem=$(( end - $(now_ms) ))
+    if [ "$rem" -gt 0 ]; then
+      s=$(( rem < 2000 ? rem : 2000 ))
+      sleep "$(printf '%d.%03d' $((s / 1000)) $((s % 1000)))"
+      rem=$(( end - $(now_ms) ))
+    fi
+    [ "$rem" -gt 0 ] || { res=timeout; scr=""; break; }
+  done
   if [ -n "$file" ] && fresh_status "$file" "$mark"; then rep=fresh
   elif [ -n "$file" ] && { [ "$res" = idle ] || [ "$res" = timeout ]; }; then
-    pe=$(screen "$h" | provider_error)
+    [ -n "$scr" ] || scr=$(screen "$h")
+    pe=$(printf '%s\n' "$scr" | provider_error)
     [ "$res" = timeout ] && [ "$pe" = quota ] && pe=""   # a turn still running only fails on capacity; a quota error ends the turn
     [ -n "$pe" ] && res="provider:$pe"
   fi
@@ -506,28 +540,99 @@ self_check() {
   [ "$(muse_result 0 "$fx/muse-exec-ok.jsonl" "$d/old" "" "$d/mark")" = error ] || { echo "fail muse-stale: a report older than the run counted"; exit 1; }
   n=$((n + 1))
   w() { # w <name> <wait fixture> <screen fixture> <expected RESULT line> <function> <args...>; a stub answers for Orca
-    local name=$1 want=$4 got; export WAIT_FX="$fx/$2" SCREEN_FX="$fx/$3"; shift 4
-    got=$(ORCA="$d/orca" "$@")
-    [ "$got" = "$want" ] || { echo "fail $name: got '$got', want '$want'"; exit 1; }
+    local name=$1 want=$4 got rc wrc=1; export WAIT_FX="$fx/$2" SCREEN_FX="$fx/$3"; shift 4
+    rm -f "$d/wc"
+    case "$want" in
+      RESULT=idle*) wrc=0 ;; RESULT=blocked:*) wrc=3 ;; RESULT=timeout*) wrc=4 ;;
+      RESULT=not-started*) wrc=5 ;; RESULT=provider:*) wrc=6 ;;
+    esac
+    got=$(ORCA="$d/orca" "$@"); rc=$?
+    [ "$got" = "$want" ] && [ "$rc" -eq "$wrc" ] || { echo "fail $name: got '$got' (exit $rc), want '$want' (exit $wrc)"; exit 1; }
     n=$((n + 1))
   }
-  printf '#!/bin/sh\ncase "$2" in send) cat "$SEND_FX" ;; wait) cat "$WAIT_FX" ;; read) cat "$SCREEN_FX" ;; esac\n' > "$d/orca"; chmod +x "$d/orca"
+  cat > "$d/orca" <<'EOF'
+#!/bin/sh
+echo "$*" >> "${ORCA_STATE_DIR}/orca.calls"
+case "$2" in
+  list) cat "$LIST_FX" ;;
+  split) cat "$SPLIT_FX" ;;
+  set-pane-title|rename|switch) printf '{"ok":true}\n' ;;
+  send) cat "$SEND_FX" ;;
+  wait)
+    c=$(( $(cat "${ORCA_STATE_DIR}/wc" 2>/dev/null || echo 0) + 1 )); echo "$c" > "${ORCA_STATE_DIR}/wc"
+    [ "$c" -ge 2 ] && [ -n "${WAIT2_REP:-}" ] && printf 'done\nSTATUS: DONE\n' > "$WAIT2_REP"
+    if [ "$c" -ge 2 ] && [ -n "${WAIT_FX2:-}" ]; then cat "$WAIT_FX2"; else cat "$WAIT_FX"; fi ;;
+  read)
+    c=$(cat "${ORCA_STATE_DIR}/wc" 2>/dev/null || echo 0)
+    if [ "$c" -ge 2 ] && [ -n "${SCREEN_FX2:-}" ]; then cat "$SCREEN_FX2"; else cat "$SCREEN_FX"; fi ;;
+esac
+EOF
+  cat > "$d/howl" <<EOF
+#!/bin/sh
+case "\$2" in list) echo main ;; quota) cat "$fx/quota-howl-agy-ok.txt" ;; esac
+EOF
+  printf '#!/bin/sh\nexit 0\n' > "$d/agy"
+  chmod +x "$d/orca" "$d/howl" "$d/agy"; export ORCA_STATE_DIR="$d" LIST_FX="$fx/list.json" SPLIT_FX="$fx/split.json"
   export SEND_FX="$fx/send.json"
-  w turn-fresh       wait-idle.json    screen-api.json   "RESULT=idle PANE=h REPORT=fresh"              await_turn h 1 "$d/new" "$d/mark"
-  w turn-stale       wait-idle.json    screen-api.json   "RESULT=idle PANE=h REPORT=none"               await_turn h 1 "$d/old" "$d/mark"
-  w turn-quota       wait-idle.json    screen-quota.json "RESULT=provider:quota PANE=h REPORT=none"     await_turn h 1 "$d/old" "$d/mark"
-  w turn-fresh-quota wait-idle.json    screen-quota.json "RESULT=idle PANE=h REPORT=fresh"              await_turn h 1 "$d/new" "$d/mark"
-  w turn-running     wait-timeout.json screen-quota.json "RESULT=timeout PANE=h REPORT=none"            await_turn h 1 "$d/old" "$d/mark"
-  w turn-capacity    wait-timeout.json screen-503.json   "RESULT=provider:capacity PANE=h REPORT=none"  await_turn h 1 "$d/old" "$d/mark"
-  w turn-nofile      wait-blocked.json screen-quota.json "RESULT=blocked:agent-trust-workspace PANE=h REPORT=none" await_turn h 1 "" ""
+  w turn-fresh       wait-idle.json    screen-api.json      "RESULT=idle PANE=h REPORT=fresh"              await_turn h 1 "$d/new" "$d/mark"
+  w turn-stale       wait-idle.json    screen-api.json      "RESULT=idle PANE=h REPORT=none"               await_turn h 1 "$d/old" "$d/mark"
+  w turn-quota       wait-idle.json    screen-quota.json    "RESULT=provider:quota PANE=h REPORT=none"     await_turn h 1 "$d/old" "$d/mark"
+  w turn-fresh-quota wait-idle.json    screen-quota.json    "RESULT=idle PANE=h REPORT=fresh"              await_turn h 1 "$d/new" "$d/mark"
+  w turn-running     wait-timeout.json screen-quota.json    "RESULT=timeout PANE=h REPORT=none"            await_turn h 1 "$d/old" "$d/mark"
+  w turn-capacity    wait-timeout.json screen-503.json      "RESULT=provider:capacity PANE=h REPORT=none"  await_turn h 1 "$d/old" "$d/mark"
+  w turn-nofile      wait-blocked.json screen-quota.json    "RESULT=blocked:agent-trust-workspace PANE=h REPORT=none" await_turn h 1 "" ""
+  w turn-agy-bg      wait-idle.json    screen-agy-bg.json   "RESULT=timeout PANE=h REPORT=none"            await_turn h 1 "$d/old" "$d/mark"
+  w turn-agy-mid     wait-idle.json    screen-agy-turn.json "RESULT=timeout PANE=h REPORT=none"            await_turn h 80 "$d/old" "$d/mark"
+  w turn-agy-idle    wait-idle.json    screen-agy-idle.json "RESULT=idle PANE=h REPORT=none"               await_turn h 1 "$d/old" "$d/mark"
+  w turn-agy-nofile  wait-idle.json    screen-agy-bg.json   "RESULT=idle PANE=h REPORT=none"               wait_turn h 1
+  w turn-agy-fresh   wait-idle.json    screen-agy-bg.json   "RESULT=idle PANE=h REPORT=fresh"              await_turn h 1 "$d/new" "$d/mark"
+  printf 'stale\nSTATUS: DONE\n' > "$d/bg"; touch -t 200001010000 "$d/bg"
+  WAIT2_REP="$d/bg" SCREEN_FX2="$fx/screen-agy-idle.json" \
+    w turn-agy-resume wait-idle.json   screen-agy-bg.json   "RESULT=idle PANE=h REPORT=fresh"              await_turn h 2500 "$d/bg" "$d/mark"
+  touch -t 200001010000 "$d/bg"
+  SCREEN_FX2="$fx/screen-agy-idle.json" \
+    w turn-agy-stops  wait-idle.json   screen-agy-bg.json   "RESULT=idle PANE=h REPORT=none"               await_turn h 2500 "$d/bg" "$d/mark"
   # a fix round: the pane's earlier report is on disk when the next hand-over goes out, and must not count for it
   printf 'round 1\nSTATUS: DONE\n' > "$d/rep"; touch -t 201001010000 "$d/rep"
+  w seq-send-agy-bg   wait-idle.json    screen-agy-bg.json "RESULT=timeout PANE=h REPORT=none" send_prompt h "fix it" 1 "$d/rep"
   w seq-send-fixround wait-timeout.json screen-api.json "RESULT=timeout PANE=h REPORT=none" send_prompt h "fix it" 1 "$d/rep"
   w seq-wait-fixround wait-timeout.json screen-api.json "RESULT=timeout PANE=h REPORT=none" wait_turn h 1 "$d/rep"
   touch -t 201501010000 "$d/rep.sent"; printf 'round 2\nSTATUS: DONE\n' > "$d/rep"
   w seq-wait-fixed    wait-idle.json    screen-api.json "RESULT=idle PANE=h REPORT=fresh"   wait_turn h 1 "$d/rep"
   w seq-wait-unsent   wait-idle.json    screen-api.json "RESULT=idle PANE=h REPORT=none"    wait_turn h 1 "$d/new"
   w seq-wait-ready    wait-idle.json    screen-api.json "RESULT=idle PANE=h REPORT=none"    wait_turn h 1
+  o() { # o <name> <wait1> <wait2> <yes|no: bare Enter expected> <expected READY> <open_pane args...>
+    local name=$1 w1=$2 w2=$3 ent=$4 want="PANE=term_split KEY=tab_1:leaf_6 READY=$5 PROVIDER=agy ACCOUNT=main" got sent=no
+    shift 5; rm -f "$d/wc" "$d/orca.calls"
+    got=$(QDIR="$d/q" HOWL="$d/howl" PATH="$d:$PATH" ORCA="$d/orca" WAIT_FX="$fx/$w1" WAIT_FX2="$fx/$w2" \
+      open_pane --mode split --anchor term_b --pick gemini --title dev --cmd 'eval "$(howl agy env main)" && command agy' "$@")
+    grep -qx 'terminal send --terminal term_split --enter --json' "$d/orca.calls" 2>/dev/null && sent=yes
+    [ "$got" = "$want" ] && [ "$sent" = "$ent" ] ||
+      { echo "fail $name: got '$got' (enter=$sent), want '$want' (enter=$ent)"; exit 1; }
+    n=$((n + 1))
+  }
+  o open-already-idle wait-idle.json           wait-idle.json no  idle --root /r --slug s --cwd /r
+  o open-trust-root   wait-blocked.json        wait-idle.json yes idle --root /r --slug s --cwd /r
+  o open-trust-howl   wait-blocked.json        wait-idle.json yes idle --root /r/ --slug s --cwd /r/.howl/
+  o open-trust-wt     wait-blocked.json        wait-idle.json yes idle --root /r --slug s --cwd /r/.howl/.wt/s-dev-2
+  o open-untrust-out  wait-blocked.json        wait-idle.json no  blocked:agent-trust-workspace --root /r --slug s --cwd /other
+  o open-untrust-slug wait-blocked.json        wait-idle.json no  blocked:agent-trust-workspace --root /r --slug s --cwd /r/.howl/.wt/other-dev-1
+  o open-untrust-sub  wait-blocked.json        wait-idle.json no  blocked:agent-trust-workspace --root /r --slug s --cwd /r/.howl/.wt/s-dev-2/sub
+  o open-untrust-trav wait-blocked.json        wait-idle.json no  blocked:agent-trust-workspace --root /r --slug s --cwd /r/.howl/.wt/s-../x
+  o open-untrust-nor  wait-blocked.json        wait-idle.json no  blocked:agent-trust-workspace --slug s --cwd /r
+  o open-untrust-nos  wait-blocked.json        wait-idle.json no  blocked:agent-trust-workspace --root /r --cwd /r/.howl/.wt/s-dev-2
+  o open-untrust-bare wait-blocked.json        wait-idle.json no  blocked:agent-trust-workspace --root /r --slug s --cwd /r/.howl/.wt/s-
+  o open-other-block  wait-blocked-update.json wait-idle.json no  blocked:agent-update-prompt --root /r --slug s --cwd /r
+  rm -f "$d/orca.calls"
+  [ "$(ORCA="$d/orca" open_pane --mode split --anchor ANCHOR=term_b --no-wait --cwd /r --cmd 'npm start' --title app)" = \
+    "PANE=term_split KEY=tab_1:leaf_6 READY=skipped" ] &&
+    grep -q '^terminal split --terminal term_b ' "$d/orca.calls" ||
+    { echo "fail open-anchor-prefix: $(cat "$d/orca.calls" 2>/dev/null)"; exit 1; }
+  n=$((n + 1))
+  if ( ORCA="$d/orca" open_pane --mode split --anchor ANCHOR= --no-wait --cwd /r --cmd 'npm start' --title app ) 2>/dev/null; then
+    echo "fail open-anchor-empty: accepted bare ANCHOR="; exit 1
+  fi
+  n=$((n + 1))
   rm -rf "$d"
   [ "$n" -gt 0 ] || { echo "self-check: no fixtures in $fx"; exit 1; }
   echo "self-check: ok ($n filters)"
