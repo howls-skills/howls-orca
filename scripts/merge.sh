@@ -5,7 +5,7 @@
 #            --verify '<cmd>' [--typecheck '<cmd>'] [--require '<ERE>' ...]
 #            --report <file> --log <file>
 #            → STATUS: MERGED <short-sha> (0) | REJECTED — <reason> (3: the task as delivered, back to its worker)
-#              | CONFLICT — <files> (4) | BLOCKED — <reason> (5: <ROOT> cannot take or give back a merge) | die (1: bad call)
+#              | CONFLICT — <files> (4) | BLOCKED — <reason> (5: <ROOT> cannot take or give back a merge) | die (1/64: bad call)
 #              then one line per check or command that ran, then "unasked decisions:" (≤ 12 lines); command output → --log
 #   merge.sh --self-check   runs every path above on throwaway repos
 # Order, stop at the first failure: lock, pin both HEADs, clean worktree + root, every file within --may-edit,
@@ -24,9 +24,10 @@ die() { echo "merge.sh: $*" >&2; exit 1; }
 usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0" >&2; exit 64; }
 words() { head -n "$1" | paste -sd ' ' -; }   # first <n> lines of stdin on one line
 note() { DETAIL="$DETAIL$*"$'\n'; }            # buffers a detail line: STATUS is decided last but printed first
-finish() { # <exit code> <status> → prints STATUS, the detail lines and the report's unasked decisions; exits
+finish() { # <exit code> <status> → prints STATUS, the detail lines and the report's unasked decisions; logs STATUS + detail; exits
   echo "STATUS: $2"; printf '%s' "$DETAIL"
   [ -r "$REPORT" ] && echo "unasked decisions: $(unasked)"
+  [ -n "$LOG" ] && { echo "STATUS: $2"; printf '%s' "$DETAIL"; } >> "$LOG"
   exit "$1"
 }
 reject() { finish 3 "REJECTED — $*"; }   # the task is not mergeable as delivered: back to its worker
@@ -97,7 +98,7 @@ merge() {
   x=$(git -C "$ROOT" symbolic-ref -q --short HEAD); [ "$x" = "$INTEG" ] || block "root on ${x:-detached HEAD}, expected $INTEG"
 
   x=$(git -C "$WT" status --porcelain); [ -z "$x" ] || reject "worktree dirty: $(echo "$x" | cut -c4- | words 3)"
-  [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ] || block "root has uncommitted tracked changes"
+  [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no -- . ':(exclude).howl/')" ] || block "root has uncommitted tracked changes"
   short=$(git -C "$ROOT" rev-parse --short "$SIDE")
   if git -C "$ROOT" merge-base --is-ancestor "$SIDE" "$PRE"; then
     # already in = nothing new, unless what brought it in is this task's own merge (by its subject), left by an earlier run
@@ -134,7 +135,11 @@ merge() {
   note "report: STATUS DONE, skills line, $n required lines"
 
   run "verify (worktree)" "$WT" "$VERIFY"; rc=$?
-  [ "$rc" -eq 0 ] || reject "verify failed in worktree: exit $rc (log $LOG)"
+  case "$rc" in
+    0) ;;
+    126|127) echo "merge.sh: bad --verify: command not found/not executable (exit $rc, log $LOG)" >&2; exit 64 ;;
+    *) reject "verify failed in worktree: exit $rc (log $LOG)" ;;
+  esac
 
   echo "--- merge $short" >> "$LOG"
   git -C "$ROOT" merge --no-ff --no-edit -m "$MSG" "$SIDE" >> "$LOG" 2>&1; rc=$?
@@ -269,6 +274,31 @@ self_check() {
   git -C "$R" checkout -q integ; echo x >> "$R/base.txt"
   go --may-edit 'src/*' --verify true
   want blocked-dirty 5 "STATUS: BLOCKED — root has uncommitted"
+
+  repo root-howl; put "$R" .howl/pm/run.md v1; echo v2 >> "$R/.howl/pm/run.md"; put "$T" src/a.txt a
+  go --may-edit 'src/*' --verify true
+  want root-howl 0 "STATUS: MERGED "
+
+  repo log-status; put "$T" src/a.txt a
+  go --may-edit 'src/*' --verify true
+  want log-status 0 "STATUS: MERGED "
+  is log-status "STATUS in log" -n "$(grep -xF -- "$first" "$LG")"
+  is log-status "detail in log" -n "$(grep -xF -- "scope: 1 files within May edit" "$LG")"
+  put "$T" src/b.txt b
+  go --may-edit 'src/*' --verify false
+  want log-status-reject 3 "STATUS: REJECTED — verify failed in worktree: exit 1"
+  is log-status-reject "STATUS in log" -n "$(grep -xF -- "$first" "$LG")"
+  is log-status-reject "detail in log" -n "$(grep -xF -- "verify (worktree): false → exit 1" "$LG")"
+
+  repo bad-verify; put "$T" src/a.txt a; pre=$(git -C "$R" rev-parse HEAD)
+  go --may-edit 'src/*' --verify no_such_merge_verify_cmd_xyz 2>"$tmp/err"
+  want bad-verify-127 64 ""
+  case "$(cat "$tmp/err")" in *"bad --verify: command not found/not executable"*) ;; *) fail bad-verify-127 "$(cat "$tmp/err")" "bad --verify: command not found/not executable" ;; esac
+  printf '#!/bin/sh\nexit 0\n' > "$tmp/noexec.sh" && chmod 644 "$tmp/noexec.sh"
+  go --may-edit 'src/*' --verify "\"$tmp/noexec.sh\"" 2>"$tmp/err"
+  want bad-verify-126 64 ""
+  case "$(cat "$tmp/err")" in *"bad --verify: command not found/not executable"*) ;; *) fail bad-verify-126 "$(cat "$tmp/err")" "bad --verify: command not found/not executable" ;; esac
+  head_is "$pre" || fail bad-verify "root HEAD moved" "root HEAD unchanged"
 
   repo moved; put "$T" src/a.txt a   # the check commits on the merged tip, then fails: that merge is no longer ours to undo
   go --may-edit 'src/*' --verify '[ "$(basename "$PWD")" = wt ] || { git commit -q --allow-empty -m moved; false; }'
