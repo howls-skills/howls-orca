@@ -37,7 +37,8 @@ unasked() { # → the report's unasked decisions (≤ 5 lines, trimmed, joined w
     on && (/^#/ || /^STATUS:/) { exit }
     on && /^[[:space:]]*$/ { if (n) exit; next }
     on { if ((t = trim($0)) != "") { out = out (n++ ? "; " : "") t; if (n == 5) exit }; next }
-    tolower($0) ~ /^[^:]*unasked decisions/ { on = 1; t = $0; if (sub(/^[^:]*:/, "", t) && (t = trim(t)) != "") { out = t; exit } }
+    tolower($0) ~ /^#+[[:space:]]*unasked decisions/ { on = 1; next }
+    tolower($0) ~ /^[-*[:space:]]*unasked decisions[[:space:]]*:/ { on = 1; t = $0; if (sub(/^[^:]*:/, "", t) && (t = trim(t)) != "") { out = t; exit }; next }
     END { if (out == "" || tolower(out) == "none") out = "none"; print out }' "$REPORT"
 }
 in_scope() { # <path> → 0 when some --may-edit glob matches it
@@ -338,6 +339,12 @@ self_check() {
   is unasked "list form joined" "$(unasked)" = "kept the old flag; renamed x"
   printf '## Unasked decisions\n\n- kept the old flag\n\n## Open questions\n- none\n' > "$REP"
   is unasked "blank line after the heading" "$(unasked)" = "kept the old flag"
+  printf -- 'RED: x\n- skills: y\n\n## Files changed\n- foo — noted worker unasked decisions under Rulings\n\n## Commands + exit codes\n- test exit 0\n\n## Unasked decisions\n- first choice\n- second choice\n- third choice\n\n## Open questions\n- None.\n\nSTATUS: DONE\n' > "$REP"
+  is unasked "prose mention ignored before heading" "$(unasked)" = "first choice; second choice; third choice"
+  printf -- '- Unasked decisions:\n  - bullet one\n  - bullet two\n\nSTATUS: DONE\n' > "$REP"
+  is unasked "key line with bullets below" "$(unasked)" = "bullet one; bullet two"
+  printf -- 'Unasked decisions were avoided here.\n\nSTATUS: DONE\n' > "$REP"
+  is unasked "prose without colon ignored" "$(unasked)" = "none"
 
   echo "self-check: ok ($n cases)"
 }
