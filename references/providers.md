@@ -1,6 +1,6 @@
 # Providers: agy · codex panes, headless muse, claude subagents
 
-The root pane (PM) runs claude. Worker panes run agy or codex; muse runs headless through `pane.sh exec` (Orca cannot observe its turns); claude never gets a pane: when all three are out of quota the brief goes to a claude subagent (§ 6).
+The root pane (PM) runs claude. Worker panes run agy or codex; muse runs headless through `pane.sh exec` (Orca cannot observe its turns); a Claude Code session never gets a pane — when all three CLI providers are out of quota, the brief goes to a `claude` subagent (§ 6). Note: `--pick claude` asks for the `claude` (opus/sonnet) model group on `agy` (still an `agy` pane), whereas `PROVIDER=claude` means a `claude` subagent.
 
 ## 1. Config `<ROOT>/.howl/orca.yaml` (git-tracked)
 
@@ -41,7 +41,7 @@ agy model groups: `gemini` = every Gemini model (`auto-neon`, `auto-carbon`, `au
 
 Quota decides via `pane.sh pick <group> --root <ROOT>` before every agent start (a new pane or `exec`; a model or account switch is a new pane too); `pane.sh open --pick <group>` re-checks and enforces the picked account. `pick` walks `fallback`, then `accounts.<provider>`, moving on only when every account is out and skipping providers missing their CLI or `howl`.
 
-1. Group = the agy model group needed: `gemini` for every Gemini model (default for `ba`, `dev`, `tester`, `devops`), `claude` for opus / sonnet (codex / muse ignore group).
+1. Group = the `agy` model group needed: `gemini` for every Gemini model (default for `ba`, `dev`, `tester`, `devops`), `claude` for opus / sonnet **on `agy`** (`--pick claude` still opens an `agy` pane on Claude models; `codex` / `muse` ignore group). Only `PROVIDER=claude` returned by `pick` / `open` runs a Claude Code subagent.
 2. `PROVIDER=agy|codex` → open pane; `PROVIDER=muse` → `pane.sh exec` (SKILL.md § 0.3); model = `models.<provider>.<tier|role>` (`ba`: `.ba`, `tester-k`: `.tester`; list → first entry).
 3. `PROVIDER=claude ACCOUNT=subagent` → § 6.
 4. `PROVIDER=none` → stop dispatching and report the reset times from `out:` lines.
@@ -67,7 +67,7 @@ bash install.sh --status
 
 ## 6. claude subagents
 
-Used when `PROVIDER=claude` (fallback from `pick`, or `pane.sh open` exit 7), and directly by the PM for exploration (`Explore`). Dispatch via ONE `Agent` call: `subagent_type: general-purpose` (or `Explore` for exploration), `name: <role>-<k>`, explicit `model` from the table below, prompt = hand-over sentence + `"work only inside <working dir>: start every shell command with cd <working dir> &&"`. Create worktrees for `dev`/`devops` as usual. Background return = `RESULT=idle`. Panes row: Handle `agent:<name>`, Key `-`, Provider `claude`, Account `subagent`. Follow-up fix → `SendMessage`; new brief → fresh subagent. Subagents count towards `MAX_PARALLEL`.
+Used when `PROVIDER=claude` (fallback from `pick`, or `pane.sh open` exit 7), and directly by the PM for exploration (`Explore`). Before calling `Agent` (or `SendMessage` on a follow-up fix), run `touch <report>.sent` for the brief's output file; when it finishes, count the report as `REPORT=fresh` only if `<report>` exists, is newer than `<report>.sent`, and ends in a `STATUS:` line (never accept a stale pre-existing file). Dispatch via ONE `Agent` call: `subagent_type: general-purpose` (or `Explore` for exploration), `name: <role>-<k>`, explicit `model` from the table below, prompt = hand-over sentence + `"work only inside <working dir>: start every shell command with cd <working dir> &&"`. Create worktrees for `dev`/`devops` as usual. Background return = `RESULT=idle`. Panes row: Handle `agent:<name>`, Key `-`, Provider `claude`, Account `subagent`. Follow-up fix on the same brief → `SendMessage` (still `touch <report>.sent` first); a new brief always goes to a fresh subagent via `Agent` (never reuse an earlier subagent with `SendMessage`). Active subagents and worker panes share the single `MAX_PARALLEL` cap (3 total, never 3 panes plus extra subagents).
 
 | Role / Tier | easy | medium | hard | ba | tester | explore |
 |---|---|---|---|---|---|---|
