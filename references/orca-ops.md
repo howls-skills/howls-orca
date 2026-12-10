@@ -23,7 +23,7 @@ pane.sh wait <H> 60000                                       # only: is the pane
 pane.sh exec muse --account <a> --cwd <WT> --prompt-file <TEAM>/briefs/T-03.prompt [--model <m>] [<timeout-ms>] <TEAM>/reports/T-03.md
 #   RESULT=idle (0) · timeout (4) · provider:quota (6, account already marked out → pick again) · error (1), then PANE=muse:<a> REPORT=fresh|none
 
-# Results handled together — still ONE background command (Bash `run_in_background: true` or un-awaited REPL `$(...)`); read the RESULT lines (`wait` exits 0)
+# Results handled together — still ONE background command (same background rule); read the RESULT lines (`wait` exits 0)
 export ORCA=<ORCA>; bash "<SKILL_DIR>/scripts/pane.sh" send <H1> "<prompt>" <ms> <file1> & bash "<SKILL_DIR>/scripts/pane.sh" send <H2> "<prompt>" <ms> <file2> & wait
 
 # Diagnosis (only after the background command exited)
@@ -63,10 +63,10 @@ orca ports --worktree path:<ROOT> --json
 
 - **Read `--screen` first on every dialog** (`--limit 60` for small panes) before sending any key.
 - **Auto-answer allowed**: trusting `<ROOT>`, `<ROOT>/.howl`, `<ROOT>/.howl/.wt/<slug>-*` (agy / codex preselect "Yes" → bare Enter); deploying to and calling `envs.test` when devops / tester is on; routine permissions within brief scope (read, edit in scope or `<TEAM>`, tests / lint / build, `git status/diff/log/add/commit`, merges between integration/side branches, lockfile-frozen installs).
-- **Ask the user (stop, leave state intact)**: dependency or lockfile changes; network beyond lockfile installs and `envs.test`; `git push`, `reset --hard`, `rebase`, force; `rm -rf` or mass deletion; files outside the project and worktrees; deleting branches other than `branch -d` of merged side branches at cleanup; CI or infra; secrets, auth, prod; hook trust; CLI updates; anything uncertain.
+- **Ask the user (stop, leave state intact)**: dependency or lockfile changes; network beyond lockfile installs and `envs.test`; `git push`, `reset --hard`, `rebase`, force; `rm -rf` or mass deletion; files or workspace trust outside `<ROOT>`, `<ROOT>/.howl`, and `<ROOT>/.howl/.wt/<slug>-*`; deleting branches other than `branch -d` of merged side branches at cleanup; CI or infra; secrets, auth, prod; hook trust; CLI updates; anything uncertain.
 - `blocked:agent_prompt_blocked`: answer per the lists above. If the prompt already sits in the input box, send one bare Enter, confirm on screen that the turn started, and background `pane.sh wait <H> <AGENT_TIMEOUT_MS> <output file>`.
 - `blocked:clear`: if still working → wait (§ 2); if dialog → answer, then retry `send --clear`. Repeats or unsupported agent → close the pane and open a fresh one on the same model.
-- `blocked:agent-trust-workspace` → `pane.sh open` auto-answers trust for `<ROOT>`, `<ROOT>/.howl`, and `<ROOT>/.howl/.wt/<slug>-*`; if a trust dialog still appears in scope, auto-answer, then `pane.sh wait <H> 60000`; hand over on `RESULT=idle`.
+- `blocked:agent-trust-workspace` → `pane.sh open` auto-answers trust for `<ROOT>`, `<ROOT>/.howl`, and `<ROOT>/.howl/.wt/<slug>-*`; if a trust dialog still appears for one of those paths, auto-answer, then `pane.sh wait <H> 60000` and hand over on `RESULT=idle`; for a trust dialog outside those paths, ask the user.
 - `blocked:agent-sign-in-prompt` at start: wait once more (often clears in seconds); real login → ask the user.
 - `blocked:agent-update-prompt` (default "Update now"): send the menu number for "Skip" (not Enter), then re-read screen.
 - `blocked:agent-hooks-review-prompt` or interactive prompts beyond "Press enter to continue" → ask the user.
@@ -94,7 +94,7 @@ merge.sh --root <ROOT> --wt <WT> --branch <side branch> --integration <INTEGRATI
 - `--require`: one per report line the ID asks for (templates.md § 1: `'^(- )?RED:'`, `'^(- )?GREEN:'`), plus `'skills:.*<core skill>'`.
 - Order, stopping at the first failure: lock (one merge per repo at a time; a second call waits) → pin the worktree's commit → worktree clean and on `<side branch>`, `<ROOT>` on `<INTEGRATION>` with no tracked changes outside `.howl/` → every changed file (both ends of a rename) inside `--may-edit` → report ends in `STATUS: DONE`, has a `skills:` line and every `--require` line → `--verify` in `<WT>` → `merge --no-ff` of the pinned commit (conflict → aborted) → `--verify`, then `--typecheck`, on the merged `<INTEGRATION>` (red → the merge is undone).
 
-Stdout: line 1 below (exit code), one line per check that ran (`<command> → exit <n>`), then `unasked decisions: <text | none>`. No `STATUS:` line: exit 1 / 64 → the call is wrong (a flag, a `--require` regex, a path that is no repo or worktree, or `--verify` exited 126/127 command not found / not executable): fix the call or `--verify` command and re-run (not a worker `REJECTED`); killed or stopped (exit ≥ 128) → run it again with the same `--report`: `merge.sh` is safe to repeat. Its merge commit's subject ends in the report's name (`… (T-03)`), so a second run finds that task's merge, checks it again and does not repeat it.
+Stdout: line 1 below (exit code), one line per check that ran (`<command> → exit <n>`), then `unasked decisions: <text | none>`. No `STATUS:` line: exit 1 / 64 → the call is wrong (a flag, a `--require` regex, a path that is no repo or worktree, or `--verify` exited 126/127 with its first word not found by `command -v` inside `<WT>`; message also appended to `--log`): fix the call or `--verify` command and re-run (not a worker `REJECTED`; 126/127 when the first word exists in `<WT>` is `REJECTED` as usual); killed or stopped (exit ≥ 128) → run it again with the same `--report`: `merge.sh` is safe to repeat. Its merge commit's subject ends in the report's name (`… (T-03)`), so a second run finds that task's merge, checks it again and does not repeat it.
 - `STATUS: MERGED <short-sha>` (0) → mark the task `MERGED`, surface unasked decisions to the user, dispatch newly unblocked frontier tasks.
 - `STATUS: REJECTED — <reason>` (3) or `STATUS: CONFLICT — <files>` (4): the task as delivered cannot merge, `<INTEGRATION>` is unchanged → task `CHANGES` (rounds: templates.md § 4); plain `send` a concise fix brief quoting line 1 to the same dev pane, with `Prepare: git merge <INTEGRATION>` on `CONFLICT` or a `post-merge` reason; on its `DONE` run `merge.sh` again.
 - `STATUS: BLOCKED — <reason>` (5): `<ROOT>` cannot take the merge (wrong branch, tracked changes, lock held, merge failed) or could not give one back (`merge NOT undone`, `reset --merge failed`); the worker is not at fault and the task keeps its status. Put `<ROOT>` right when the cause is your own (e.g. `git -C <ROOT> checkout <INTEGRATION>`), otherwise ask the user; then run `merge.sh` again.
@@ -109,9 +109,9 @@ Also:
 
 Close a pane as soon as its role has no work left (`ba` closes right after Gate 1 approval): steps 1–2 for that pane only. At run end (only after the final integration check is green), using literal values from `team.env` and `board.md`:
 
-1. Check `git -C <wt> status --short` for every `<ROOT>/.howl/.wt/<slug>-*`; skip and report any dirty worktree.
+1. Check `git -C <wt> status --short` for every `<ROOT>/.howl/.wt/<slug>-*`, skipping the integration worktree `<ROOT>/.howl/.wt/<slug>-int`; skip and report any dirty worktree.
 2. Close each pane marked `open` (`orca terminal close --terminal <H> --json`) and mark `closed`; mark `agent:<name>` rows closed; stop the watchdog background task if one was started.
-3. Run `git worktree remove <wt>` for each clean worktree (never `--force`; report any error verbatim).
-4. Run `git -C <ROOT> branch -d <side branch>` for removed worktrees (never `-D`; keep and report unmerged branches).
-5. Keep `<INTEGRATION>` (`feat/<slug>`) and `<TEAM>`; merging into `<BASE>` and pushing belong to the user.
+3. Run `git worktree remove <wt>` for each clean worktree from step 1, skipping `<ROOT>/.howl/.wt/<slug>-int` (never `--force`; report any error verbatim).
+4. Run `git -C <ROOT> branch -d <side branch>` for removed worktrees, skipping `<ROOT>/.howl/.wt/<slug>-int`'s branch (`<INTEGRATION>`) (never `-D`; keep and report unmerged branches).
+5. Keep `<INTEGRATION>` (`feat/<slug>`, and `<ROOT>/.howl/.wt/<slug>-int` when used) and `<TEAM>`; merging into `<BASE>` and pushing belong to the user.
 6. Record in `## Decisions` / ledger: `worktree: removed n / kept n (reason)`, side branches deleted / kept.
