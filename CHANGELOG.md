@@ -2,6 +2,39 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [4.1.0] - 2026-12-11
+
+Sửa các lỗ hổng vận hành của script và tài liệu rút ra từ đợt audit 9 run thật ngày 9–11/12. Đã thử trên Orca 1.4.302, agy 1.5.16 (`pane.sh --self-check` 93 filter với fixture màn hình `agy` thật, `merge.sh --self-check` 22 ca, `init.sh --self-check` 4 kiểm tra).
+
+### Added
+
+- `pane.sh open` tự gửi Enter xác nhận hộp thoại `blocked:agent-trust-workspace` và chờ `tui-idle` (60 giây) khi `--cwd` là `<ROOT>`, `<ROOT>/.howl` hoặc `<ROOT>/.howl/.wt/<slug>-*` (kèm `--root`, và `--slug` cho worktree).
+- `pane.sh open --anchor` chấp nhận cả giá trị có tiền tố `ANCHOR=<handle>` (output nguyên dòng của `pane.sh anchor`) bên cạnh `<handle>` trần.
+- Pre-flight Phase 0.1 kiểm tra `<ROOT>` là git repo trước khi chạy `pm-orca`; thư mục không phải git repo chuyển sang `pm-orchestrate` với `executor: subagents`.
+- `references/orca-ops.md` § 4 bổ sung quy trình chạy song song khi `<ROOT>` đang bận ở nhánh của run khác bằng integration worktree riêng `<ROOT>/.howl/.wt/<slug>-int` (`merge.sh --root <IT>`).
+
+### Changed
+
+- Giao việc và chờ kết quả (`SKILL.md`, `references/orca-ops.md` § 1, § 4) hỗ trợ cả hai môi trường PM: Bash `run_in_background: true` hoặc gọi `$(cmd, ms > AGENT_TIMEOUT_MS)` không `await` kèm `.then(...)` trong harness JS REPL; cấm hạ timeout dưới `AGENT_TIMEOUT_MS`.
+- `scripts/merge.sh` ghi thêm dòng `STATUS:` cuối cùng và các dòng chi tiết từng bước kiểm tra vào cuối file `--log`.
+- `MAX_PARALLEL` (3) được quy định rõ là tổng số pane đang mở cộng số subagent đang chạy, ghi đè hạn mức subagent chung.
+- Làm rõ `--pick claude` là chọn nhóm model Claude (opus/sonnet) trên pane `agy`, còn `PROVIDER=claude` mới điều phối subagent Claude Code.
+- Subagent `claude` (`references/providers.md` § 6) phải `touch <report>.sent` trước mỗi lệnh `Agent` / `SendMessage` để xét `REPORT=fresh`, và luôn mở subagent mới qua `Agent` cho brief mới (`SendMessage` chỉ dùng cho vòng sửa của cùng brief).
+- Lệnh `Verify` trong bảng task và brief phải giữ các giới hạn test runner của user hoặc repo (ví dụ `--maxWorkers=4`), yêu cầu dòng `RED: <cmd> exit <n>` / `GREEN: <cmd> exit 0` có dấu hai chấm khớp `--require '^(- )?RED:'` / `'^(- )?GREEN:'`.
+- `assets/worker.md` bắt buộc worker chờ mọi lệnh nền đã bật chạy xong và commit xong rồi mới ghi file report ở bước cuối cùng của lượt.
+
+### Fixed
+
+- `pane.sh send` và `pane.sh wait` (khi có truyền file output) tiếp tục chờ tới `<timeout-ms>` nếu Orca báo `idle` lúc `REPORT=none` nhưng màn hình terminal vẫn còn dấu hiệu agent đang làm việc (`esc to cancel`, spinner, `Running (`, khay tác vụ nền `running`, bộ đếm task/subagent), tránh trả `RESULT=idle REPORT=none` sớm giữa lượt.
+- `scripts/merge.sh` loại trừ `.howl/` khi kiểm tra thay đổi tracked chưa commit trên `<ROOT>` (`:(exclude).howl/`), không còn báo `BLOCKED` khi sổ trạng thái của PM trong `.howl/` vừa đổi.
+- `scripts/merge.sh` thoát mã `64` kèm thông báo lỗi ra `stderr` (không in `STATUS:`, không trả `REJECTED` sai về worker) khi lệnh `--verify` trong worktree trả mã `126` hoặc `127` (không tìm thấy lệnh hoặc file không có quyền thực thi).
+- `scripts/merge.sh` chỉ bắt đầu trích xuất `unasked decisions` từ tiêu đề markdown (`# Unasked decisions`) hoặc dòng khoá có dấu hai chấm (`Unasked decisions:`), không còn bắt nhầm câu văn xuôi nhắc cụm từ này ở phần trên của report.
+- `pane.sh watchdog` chỉ được khởi động trong phiên Bash-tool và bị cấm dưới harness JS REPL (nơi tiến trình nền chạy vô hạn giữ công cụ chờ của PM không trả về).
+
+### Removed
+
+- Bỏ bảng `## Background` và trạng thái `Background state` khỏi `<TEAM>/board.md` (cả chạy độc lập lẫn dưới `pm-orchestrate`); khi resume phiên hoặc nhận nhắc từ watchdog, PM đối chiếu các task đang `doing` / `IN_PROGRESS` với bảng `## Panes` để gắn lại `pane.sh wait`.
+
 ## [4.0.0] - 2026-12-09
 
 Chuyển việc cơ học từ LLM sang script và vá các lỗ của máy trạng thái (pane, report, merge) tìm ra khi rà theo chuỗi bước.

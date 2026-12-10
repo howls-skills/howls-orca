@@ -3,7 +3,7 @@ name: pm-orca
 description: 'PM role on Orca: Claude plans and gates, BA runs on an agy Neon pane, dev/tester/devops run on agy/codex panes or muse, merge.sh verifies and merges. Triggers: "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev".'
 argument-hint: <feature to build>
 metadata:
-  version: "4.0.0"
+  version: "4.1.0"
 ---
 
 # pm-orca
