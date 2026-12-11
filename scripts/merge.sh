@@ -5,7 +5,7 @@
 #            --verify '<cmd>' [--typecheck '<cmd>'] [--require '<ERE>' ...]
 #            --report <file> --log <file>
 #            → STATUS: MERGED <short-sha> (0) | REJECTED — <reason> (3: the task as delivered, back to its worker)
-#              | CONFLICT — <files> (4) | BLOCKED — <reason> (5: <ROOT> cannot take or give back a merge) | die (1: bad call)
+#              | CONFLICT — <files> (4) | BLOCKED — <reason> (5: <ROOT> cannot take or give back a merge) | die (1/64: bad call)
 #              then one line per check or command that ran, then "unasked decisions:" (≤ 12 lines); command output → --log
 #   merge.sh --self-check   runs every path above on throwaway repos
 # Order, stop at the first failure: lock, pin both HEADs, clean worktree + root, every file within --may-edit,
@@ -24,9 +24,10 @@ die() { echo "merge.sh: $*" >&2; exit 1; }
 usage() { awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0" >&2; exit 64; }
 words() { head -n "$1" | paste -sd ' ' -; }   # first <n> lines of stdin on one line
 note() { DETAIL="$DETAIL$*"$'\n'; }            # buffers a detail line: STATUS is decided last but printed first
-finish() { # <exit code> <status> → prints STATUS, the detail lines and the report's unasked decisions; exits
+finish() { # <exit code> <status> → prints STATUS, the detail lines and the report's unasked decisions; logs STATUS + detail; exits
   echo "STATUS: $2"; printf '%s' "$DETAIL"
   [ -r "$REPORT" ] && echo "unasked decisions: $(unasked)"
+  [ -n "$LOG" ] && { echo "STATUS: $2"; printf '%s' "$DETAIL"; } >> "$LOG"
   exit "$1"
 }
 reject() { finish 3 "REJECTED — $*"; }   # the task is not mergeable as delivered: back to its worker
@@ -36,7 +37,8 @@ unasked() { # → the report's unasked decisions (≤ 5 lines, trimmed, joined w
     on && (/^#/ || /^STATUS:/) { exit }
     on && /^[[:space:]]*$/ { if (n) exit; next }
     on { if ((t = trim($0)) != "") { out = out (n++ ? "; " : "") t; if (n == 5) exit }; next }
-    tolower($0) ~ /^[^:]*unasked decisions/ { on = 1; t = $0; if (sub(/^[^:]*:/, "", t) && (t = trim(t)) != "") { out = t; exit } }
+    tolower($0) ~ /^#+[[:space:]]*unasked decisions/ { on = 1; next }
+    tolower($0) ~ /^[-*[:space:]]*unasked decisions[[:space:]]*:/ { on = 1; t = $0; if (sub(/^[^:]*:/, "", t) && (t = trim(t)) != "") { out = t; exit }; next }
     END { if (out == "" || tolower(out) == "none") out = "none"; print out }' "$REPORT"
 }
 in_scope() { # <path> → 0 when some --may-edit glob matches it
@@ -68,6 +70,21 @@ lock() { # mkdir is the lock; a lock whose pid is dead is taken over, a live one
   done
   echo $$ > "$LOCK/pid"; trap 'rm -rf "$LOCK"' EXIT
 }
+first_word() { # <cmd> → first shell word of cmd, unquoted, without running it
+  V=$1 awk 'BEGIN {
+    s = ENVIRON["V"]; sub(/^[[:space:]]+/, "", s)
+    for (i = 1; i <= length(s); i++) {
+      c = substr(s, i, 1)
+      if (q == "\047") { if (c == "\047") q = ""; else w = w c }
+      else if (q == "\"") { if (c == "\"") q = ""; else if (c == "\\" && substr(s, i + 1, 1) ~ /["\\$`]/) w = w substr(s, ++i, 1); else w = w c }
+      else if (c == "\047" || c == "\"") q = c
+      else if (c == "\\" && i < length(s)) w = w substr(s, ++i, 1)
+      else if (c ~ /[[:space:];|&()]/) break
+      else w = w c
+    }
+    print w
+  }'
+}
 run() { # <label> <dir> <cmd> → runs cmd in dir (output → LOG), notes "<label>: <cmd> → exit <n>", returns that exit
   local rc; echo "--- $1: $3" >> "$LOG"
   ( cd "$2" && bash -c "$3" ) >> "$LOG" 2>&1; rc=$?
@@ -97,7 +114,7 @@ merge() {
   x=$(git -C "$ROOT" symbolic-ref -q --short HEAD); [ "$x" = "$INTEG" ] || block "root on ${x:-detached HEAD}, expected $INTEG"
 
   x=$(git -C "$WT" status --porcelain); [ -z "$x" ] || reject "worktree dirty: $(echo "$x" | cut -c4- | words 3)"
-  [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ] || block "root has uncommitted tracked changes"
+  [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no -- . ':(exclude).howl/')" ] || block "root has uncommitted tracked changes"
   short=$(git -C "$ROOT" rev-parse --short "$SIDE")
   if git -C "$ROOT" merge-base --is-ancestor "$SIDE" "$PRE"; then
     # already in = nothing new, unless what brought it in is this task's own merge (by its subject), left by an earlier run
@@ -134,7 +151,13 @@ merge() {
   note "report: STATUS DONE, skills line, $n required lines"
 
   run "verify (worktree)" "$WT" "$VERIFY"; rc=$?
-  [ "$rc" -eq 0 ] || reject "verify failed in worktree: exit $rc (log $LOG)"
+  if [ "$rc" -ne 0 ]; then
+    if { [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; } && ! (cd "$WT" && command -v -- "$(first_word "$VERIFY")" >/dev/null 2>&1); then
+      x="merge.sh: bad --verify: command not found/not executable (exit $rc, log $LOG)"
+      echo "$x" >&2; { echo "$x"; printf '%s' "$DETAIL"; } >> "$LOG"; exit 64
+    fi
+    reject "verify failed in worktree: exit $rc (log $LOG)"
+  fi
 
   echo "--- merge $short" >> "$LOG"
   git -C "$ROOT" merge --no-ff --no-edit -m "$MSG" "$SIDE" >> "$LOG" 2>&1; rc=$?
@@ -270,6 +293,44 @@ self_check() {
   go --may-edit 'src/*' --verify true
   want blocked-dirty 5 "STATUS: BLOCKED — root has uncommitted"
 
+  repo root-howl; put "$R" .howl/pm/run.md v1; echo v2 >> "$R/.howl/pm/run.md"; put "$T" src/a.txt a
+  go --may-edit 'src/*' --verify true
+  want root-howl 0 "STATUS: MERGED "
+
+  repo log-status; put "$T" src/a.txt a
+  go --may-edit 'src/*' --verify true
+  want log-status 0 "STATUS: MERGED "
+  is log-status "STATUS in log" -n "$(grep -xF -- "$first" "$LG")"
+  is log-status "detail in log" -n "$(grep -xF -- "scope: 1 files within May edit" "$LG")"
+  put "$T" src/b.txt b
+  go --may-edit 'src/*' --verify false
+  want log-status-reject 3 "STATUS: REJECTED — verify failed in worktree: exit 1"
+  is log-status-reject "STATUS in log" -n "$(grep -xF -- "$first" "$LG")"
+  is log-status-reject "detail in log" -n "$(grep -xF -- "verify (worktree): false → exit 1" "$LG")"
+
+  repo bad-verify; put "$T" src/a.txt a; pre=$(git -C "$R" rev-parse HEAD)
+  go --may-edit 'src/*' --verify no_such_merge_verify_cmd_xyz 2>"$tmp/err"
+  want bad-verify-127 64 ""
+  case "$(cat "$tmp/err")" in *"bad --verify: command not found/not executable"*) ;; *) fail bad-verify-127 "$(cat "$tmp/err")" "bad --verify: command not found/not executable" ;; esac
+  is bad-verify-127 "bad --verify in log" -n "$(grep -F -- "bad --verify: command not found/not executable (exit 127" "$LG")"
+  : > "$LG"
+  printf '#!/bin/sh\nexit 0\n' > "$tmp/noexec.sh" && chmod 644 "$tmp/noexec.sh"
+  go --may-edit 'src/*' --verify "\"$tmp/noexec.sh\"" 2>"$tmp/err"
+  want bad-verify-126 64 ""
+  case "$(cat "$tmp/err")" in *"bad --verify: command not found/not executable"*) ;; *) fail bad-verify-126 "$(cat "$tmp/err")" "bad --verify: command not found/not executable" ;; esac
+  is bad-verify-126 "bad --verify in log" -n "$(grep -F -- "bad --verify: command not found/not executable (exit 126" "$LG")"
+  printf '#!/bin/sh\nno_such_merge_dep_xyz\n' > "$T/src/run.sh" && chmod 755 "$T/src/run.sh"
+  git -C "$T" add src/run.sh && git -C "$T" commit -qm run.sh
+  : > "$LG"
+  go --may-edit 'src/*' --verify './src/run.sh --flag'
+  want verify-inner-127 3 "STATUS: REJECTED — verify failed in worktree: exit 127"
+  is verify-inner-127 "STATUS in log" -n "$(grep -xF -- "$first" "$LG")"
+  : > "$LG"
+  go --may-edit 'src/*' --verify "sh -c '\"$tmp/noexec.sh\"'"
+  want verify-inner-126 3 "STATUS: REJECTED — verify failed in worktree: exit 126"
+  is verify-inner-126 "STATUS in log" -n "$(grep -xF -- "$first" "$LG")"
+  head_is "$pre" || fail bad-verify "root HEAD moved" "root HEAD unchanged"
+
   repo moved; put "$T" src/a.txt a   # the check commits on the merged tip, then fails: that merge is no longer ours to undo
   go --may-edit 'src/*' --verify '[ "$(basename "$PWD")" = wt ] || { git commit -q --allow-empty -m moved; false; }'
   want moved 5 "STATUS: BLOCKED — post-merge verify exit 1, merge NOT undone"
@@ -308,6 +369,12 @@ self_check() {
   is unasked "list form joined" "$(unasked)" = "kept the old flag; renamed x"
   printf '## Unasked decisions\n\n- kept the old flag\n\n## Open questions\n- none\n' > "$REP"
   is unasked "blank line after the heading" "$(unasked)" = "kept the old flag"
+  printf -- 'RED: x\n- skills: y\n\n## Files changed\n- foo — noted worker unasked decisions under Rulings\n\n## Commands + exit codes\n- test exit 0\n\n## Unasked decisions\n- first choice\n- second choice\n- third choice\n\n## Open questions\n- None.\n\nSTATUS: DONE\n' > "$REP"
+  is unasked "prose mention ignored before heading" "$(unasked)" = "first choice; second choice; third choice"
+  printf -- '- Unasked decisions:\n  - bullet one\n  - bullet two\n\nSTATUS: DONE\n' > "$REP"
+  is unasked "key line with bullets below" "$(unasked)" = "bullet one; bullet two"
+  printf -- 'Unasked decisions were avoided here.\n\nSTATUS: DONE\n' > "$REP"
+  is unasked "prose without colon ignored" "$(unasked)" = "none"
 
   echo "self-check: ok ($n cases)"
 }

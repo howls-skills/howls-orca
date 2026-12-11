@@ -3,7 +3,7 @@ name: pm-orca
 description: 'PM role on Orca: Claude plans and gates, BA runs on an agy Neon pane, dev/tester/devops run on agy/codex panes or muse, merge.sh verifies and merges. Triggers: "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev".'
 argument-hint: <feature to build>
 metadata:
-  version: "4.0.0"
+  version: "4.1.0"
 ---
 
 # pm-orca
@@ -32,25 +32,25 @@ Empty or unreplaced → read the request from the user's message. Still unclear 
 3. **Plan (the single gate).** Call `EnterPlanMode` with:
    - Links to `.howl/ba/*` drafts written by the `ba` pane (plus any unresolved BA open questions, each with `Recommended:`).
    - `Team: dev · tester: off|happy|normal|carefully · devops: off|on` (default tester off, devops off).
-   - Vertical-slice task table `ID · role · skill · tier · depends · May edit · Verify` (templates.md § 2), where `Verify` is a fast targeted test command for that slice.
+   - Vertical-slice task table `ID · role · skill · tier · depends · May edit · Verify` (templates.md § 2), where `Verify` is a fast targeted test command for that slice (templates.md § 1 Verify).
    - `ExitPlanMode` = approval. Rejected → revise drafts and re-enter Plan mode.
 4. **Post-gate activation.** Close the `ba` pane, run `bash <SKILL_DIR>/scripts/init.sh --slug <slug> --branch` (or `--keep-branch` when staying on the current integration branch), and write `<TEAM>/plan.md`, `<TEAM>/config.md`, `<TEAM>/board.md` (templates.md § 2–4).
-5. **Frontier DAG execution.** Dispatch any task whose `depends` are `MERGED` and whose `May edit` does not overlap an `IN_PROGRESS` or `CHANGES` task, up to `MAX_PARALLEL`. Every brief carries `Current state: read <TEAM>/context.md` + pointers (never copies). On `RESULT=idle REPORT=fresh` with `STATUS: DONE`, run `merge.sh` (orca-ops.md § 4): it checks scope and report, re-runs the targeted `Verify`, merges into `<INTEGRATION>` and checks the merged tip. On `MERGED`, immediately dispatch newly unblocked frontier tasks.
+5. **Frontier DAG execution.** Dispatch any task whose `depends` are `MERGED` and whose `May edit` does not overlap an `IN_PROGRESS` or `CHANGES` task, up to `MAX_PARALLEL` (§ Configuration). Every brief carries `Current state: read <TEAM>/context.md` + pointers (never copies). On `RESULT=idle REPORT=fresh` with `STATUS: DONE`, run `merge.sh` (orca-ops.md § 4): it checks scope and report, re-runs the targeted `Verify`, merges into `<INTEGRATION>` and checks the merged tip. On `MERGED`, immediately dispatch newly unblocked frontier tasks.
 6. **Parallel 2-axis integration review & final check.** Once all dev tasks are merged, launch TWO parallel reviewers (`REVIEW-SPEC` ∥ `REVIEW-STD`, ≤400 words each) on `git diff <BASE>...<INTEGRATION>` (two parallel `opus` subagents or two panes on a provider other than the coder). Route all `block` findings into ONE fix brief `REVIEW-FIX-01` → `merge.sh`. Then run ONE final `dev-review check` (full test suite + C1 ≥ 90% + lint + typecheck + build + parity). For a `hard` task whose contract blocks downstream slices, you may optionally run `REVIEW-T-nn` right after that task merges.
 7. **Test and deploy (only when switched on in `Team:`).** Start `TC-<module>` in parallel once Gate 1 passes (`happy` fast-path by default unless `normal`/`carefully`). DevOps on → `OPS-PIPE`, `OPS-ENV`, `OPS-DEPLOY-<feature>`; DevOps off + Tester on → `--no-wait` pane `app - local` (URL via `orca ports`). On `ready`, run `RUN-<feature>` → bugs → `FIX-NN` to the owning dev pane → `RETEST-NN` to the same tester (≤3 rounds; round 3 escalates tier). End with `REPORT`.
 8. **Report + cleanup.** Confirm `git log --oneline <BASE>..<INTEGRATION>` and `git diff --stat <BASE>...<INTEGRATION>`, clean up (orca-ops.md § 5), and print ≤20 lines: files · verify commands + exit codes · tasks done · review / tests / bugs · panes closed · worktrees removed / kept. Merging into `<BASE>`, pushing, tagging and prod deploy happen only on explicit user request.
 
 ## Called by pm-orchestrate
 
-When `pm-orchestrate` chooses `executor: pm-orca`, it owns sizing, Step 0.5 questions, the task plan, Gate 1, Gate 2 and the run ledger (`.howl/pm/plans/<slug>.md`, `.howl/pm/runs/<slug>.md`):
+When `pm-orchestrate` chooses `executor: pm-orca` (pre-flight: § 0.1), it owns sizing, Step 0.5 questions, the task plan, Gate 1, Gate 2 and the run ledger (`.howl/pm/plans/<slug>.md`, `.howl/pm/runs/<slug>.md`):
 - **Before Gate 1**: run `init.sh --slug <slug>` (no branch switch), open the `ba` pane (`agy` `auto-neon`) and run `BA-<slug>` with Step 0.5 answers + `<TEAM>/context.md`; return the draft paths to `pm-orchestrate` for Gate 1.
-- **After Gate 1**: close the `ba` pane, run `init.sh --slug <slug> --branch` (or `--keep-branch`), then execute Flow steps 5–7 (Frontier DAG, `merge.sh`, parallel 2-axis review, optional Tester / DevOps).
-- **Single source of state**: skip `plan.md`; `<TEAM>/board.md` holds ONLY `## Panes` and `## Background` (tasks, rulings and decisions live solely in `.howl/pm/runs/<slug>.md`).
+- **After Gate 1**: close the `ba` pane, run `init.sh --slug <slug> --branch` (or `--keep-branch`; if `<ROOT>` is busy on another run's branch, use an integration worktree per orca-ops.md § 4), then execute Flow steps 5–7 (Frontier DAG, `merge.sh`, parallel 2-axis review, optional Tester / DevOps).
+- **Single source of state**: skip `plan.md`; `<TEAM>/board.md` holds ONLY `## Panes` (tasks, rulings and decisions live solely in `.howl/pm/runs/<slug>.md`).
 - **End of build/test**: clean up (orca-ops.md § 5) and return `### Return — orca <slug>` (≤20 lines); `pm-orchestrate` continues at Step 5 (Gate 2).
 
 ## Configuration
 
-`DOC_LANG`: Vietnamese for documents, English for code, comments, commits · `MAX_PARALLEL`: 3 · `AGENT_TIMEOUT_MS`: 1200000 (20 min). Provider order, accounts and models: `<ROOT>/.howl/orca.yaml` (providers.md § 1). Gate commands and test envs: `.howl/config.yaml` or detected from repo.
+`DOC_LANG`: Vietnamese for documents, English for code, comments, commits · `MAX_PARALLEL`: 3 (panes + subagents combined; overrides general subagent caps) · `AGENT_TIMEOUT_MS`: 1200000 (20 min). Provider order, accounts and models: `<ROOT>/.howl/orca.yaml` (providers.md § 1). Gate commands and test envs: `.howl/config.yaml` or detected from repo.
 
 ## Panes
 
@@ -71,7 +71,7 @@ When `pm-orchestrate` chooses `executor: pm-orca`, it owns sizing, Step 0.5 ques
 
 1. Put instructions in `<TEAM>/briefs/<ID>.md` (≤15 lines) and send ONE sentence pointing at it. Keep briefs self-contained via file pointers (`<TEAM>/context.md`, SRS/Design §, `file:` skill path).
 2. Workers write the brief's output file ending with `STATUS: DONE | BLOCKED — <reason> | NEED_INPUT — <question>` and print only that file path on screen.
-3. **Event-driven waiting**: every hand-over is ONE background Bash command (`pane.sh send` / `pane.sh exec`, or `… & … & wait` for parallel briefs). Never poll or sleep.
+3. **Event-driven waiting**: every hand-over is ONE background command (`pane.sh send` / `pane.sh exec`, or `… & … & wait` for parallel briefs; orca-ops.md § 1). Never shorten the timeout below `AGENT_TIMEOUT_MS`, never poll or sleep.
 4. **DONE is a claim**: an output file counts only with `REPORT=fresh`; `merge.sh` (orca-ops.md § 4) re-checks scope, report and the targeted `Verify` before and after merging, and keeps verbose test logs out of PM context.
 5. **Surface, don't absorb**: report unasked worker design decisions to the user; reject out-of-scope edits before merge.
 6. **Stop for scope changes**: ask the user on SRS gaps, edits outside `May edit`, new dependencies or tier overruns.
@@ -82,17 +82,17 @@ When `pm-orchestrate` chooses `executor: pm-orca`, it owns sizing, Step 0.5 ques
 ## Phase 0 — Setup & opening panes
 
 ### 0.1 Pre-flight
-- Verify `jq`, `git`, `orca` CLI and Orca app ≥ 1.4. Check `git status --short` is clean outside `.howl/` (otherwise ask to commit/stash).
-- Existing `<TEAM>/board.md` → ask resume or new slug. Resume reads `board.md` + `team.env` (+ ledger / `plan.md`), runs `pane.sh find <Key>` per open pane, puts a `pane.sh wait` on every `## Background` row still `running` (orca-ops.md § 3; never a second `send`) and skips `init.sh`.
+- Verify `git` repo (`git -C <ROOT> rev-parse --show-toplevel` — outside a git repo, do not use `pm-orca`; switch to `pm-orchestrate` with `executor: subagents`). Verify `jq`, `git`, `orca` CLI and Orca app ≥ 1.4. Check `git status --short` is clean outside `.howl/` (otherwise ask to commit/stash).
+- Existing `<TEAM>/board.md` → ask resume or new slug. Resume reads `board.md` + `team.env` (+ ledger / `plan.md`), runs `pane.sh find <Key>` per open pane, puts a `pane.sh wait` on every open pane whose ledger (or standalone `## Tasks`) task is `doing` / `IN_PROGRESS` (orca-ops.md § 3; never a second `send`) and skips `init.sh`.
 
 ### 0.2 Initialize `<TEAM>` (ONE command)
 
 ```bash
 bash <SKILL_DIR>/scripts/init.sh --slug <slug>              # pre-gate (before BA pane; no branch switch)
-bash <SKILL_DIR>/scripts/init.sh --slug <slug> --branch     # post-gate (creates/switches to feat/<slug>; use --keep-branch to stay on current branch)
+bash <SKILL_DIR>/scripts/init.sh --slug <slug> --branch     # post-gate (creates/switches to feat/<slug>; use --keep-branch to stay on current branch; busy ROOT → orca-ops.md § 4)
 ```
 
-Report any `orca.yaml WARNING` or missing core skill in one line (workers still run using the `file:` path in `skills.tsv`). When PM runs inside Orca (`$ORCA_TERMINAL_HANDLE` set), title the PM pane `pm - claude <model> - <account>`, record `$ORCA_PANE_KEY` in `board.md`, and start once in the background: `ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh watchdog "$ORCA_PANE_KEY"`.
+Report any `orca.yaml WARNING` or missing core skill in one line (workers still run using the `file:` path in `skills.tsv`). When PM runs inside Orca (`$ORCA_TERMINAL_HANDLE` set), title the PM pane `pm - claude <model> - <account>` and record `$ORCA_PANE_KEY` in `board.md`; only in a Bash-tool session (never under a JS REPL harness), start once in the background: `ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh watchdog "$ORCA_PANE_KEY"`.
 
 ### 0.3 Open a pane
 
@@ -102,6 +102,8 @@ ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh pick <gemini|claude> --root <ROOT>
 ORCA=<ORCA> bash <SKILL_DIR>/scripts/pane.sh open --mode <in-orca|new-tab|split> [--anchor <H>] --pick <gemini|claude> \
   --root <ROOT> --slug <slug> --cwd "<working dir, § Panes>" --title "<label>" --cmd '<start command, providers.md § 2>'
 ```
+
+- `--pick <gemini|claude>` picks the agy model group (`claude` = opus/sonnet on agy, not a Claude Code pane; `PROVIDER=claude` runs a subagent, providers.md § 6).
 
 - `--mode`: first team pane with PM inside Orca → `in-orca`; PM outside Orca → `new-tab`; later panes → `split` with `--anchor` from `pane.sh anchor <tabId> <PM handle>`.
 - Handle `READY=idle` (proceed), `READY=blocked:<reason>` (read screen first, orca-ops.md § 3), exit 7 `PROVIDER=claude` (subagent, providers.md § 6).
