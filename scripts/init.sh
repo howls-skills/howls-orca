@@ -5,6 +5,8 @@
 #                         resolves agy auto-* aliases, writes skills.tsv, worker.md, team.env (no branch switch)
 #     --branch          : switches to / creates feat/<slug> (or keeps it if already there), sets BRANCH_CREATED=true
 #     --keep-branch     : keeps the current branch as the integration branch, sets BRANCH_CREATED=true
+#   init.sh --preflight [--root <ROOT>] [--slug <slug>]: SKILL.md § 0.1, read-only; one line per check, then
+#     "preflight: ok" (exit 0) or "preflight: <n> problem(s)" (exit 1); "board: exists" = ask resume or new slug
 #   init.sh --self-check: runs isolated tests in a temp git repo with fake orca / agy
 set -euo pipefail
 
@@ -151,6 +153,40 @@ run_init() {
   echo "worker.md OK"
 }
 
+preflight() {
+  local root="" slug="" bad=0 t ver dirty
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --root) root=${2:-}; shift 2 ;;
+      --slug) slug=${2:-}; shift 2 ;;
+      *) echo "init.sh: unknown flag: $1" >&2; exit 2 ;;
+    esac
+  done
+  fail() { echo "$1: FAIL $2"; bad=$((bad + 1)); }
+  root=${root:-$PWD}
+  if root=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null); then
+    echo "git repo: ok $root"
+  else
+    fail "git repo" "not inside a git repo → use pm-orchestrate with executor: subagents"
+    echo "preflight: $bad problem(s)"; exit 1
+  fi
+  for t in jq git; do command -v "$t" >/dev/null 2>&1 && echo "$t: ok" || fail "$t" "not on PATH"; done
+  if [ -x "$ORCA" ] || command -v "$ORCA" >/dev/null 2>&1; then
+    ver=$("$ORCA" --version 2>/dev/null | head -1 || true)
+    if [ -n "$ver" ] && [ "$(printf '1.4\n%s\n' "$ver" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "1.4" ]; then
+      echo "orca: ok $ver"
+    else
+      fail orca "version '${ver:-unknown}' < 1.4 ($ORCA)"
+    fi
+  else
+    fail orca "CLI not found ($ORCA)"
+  fi
+  dirty=$(git -C "$root" status --short -- . ':(exclude).howl' | wc -l | tr -d ' ')
+  [ "$dirty" = 0 ] && echo "tree: ok clean outside .howl/" || fail tree "$dirty changed path(s) outside .howl/ → ask to commit or stash"
+  [ -n "$slug" ] && [ -f "$root/.howl/orca/$slug/board.md" ] && echo "board: exists $root/.howl/orca/$slug/board.md → ask resume or new slug"
+  [ "$bad" = 0 ] && echo "preflight: ok" || { echo "preflight: $bad problem(s)"; exit 1; }
+}
+
 self_check() {
   local tmp bin repo home out
   tmp=$(mktemp -d)
@@ -164,6 +200,7 @@ self_check() {
   cat > "$bin/orca" <<'SH'
 #!/usr/bin/env bash
 case "$1 $2" in
+  "--version ")    echo 1.4.308 ;;
   "status --json") echo '{"ok":true,"result":{"runtime":{"reachable":true}}}' ;;
   "repo list")     echo '{"ok":true,"result":{"repos":[]}}' ;;
   "repo add")      echo '{"ok":true,"result":{"repo":{"id":"repo_test"}}}' ;;
@@ -212,11 +249,28 @@ SH
   # 4. --branch rerun when already on feat/test-feat is a no-op
   HOME="$home" PATH="$bin:$PATH" ORCA="$bin/orca" bash "$0" --slug test-feat --root "$repo" --branch >/dev/null
 
-  echo "init.sh self-check: ok (4 checks)"
+  # 5. --preflight: clean repo + existing board → ok with resume hint; dirty tree / old orca / no repo → exit 1
+  : > "$repo/.howl/orca/test-feat/board.md"
+  out=$(ORCA="$bin/orca" bash "$0" --preflight --root "$repo" --slug test-feat) || die "self-check: preflight failed: $out"
+  echo "$out" | grep -q '^board: exists' && [ "$(echo "$out" | tail -1)" = "preflight: ok" ] || die "self-check: preflight output: $out"
+  echo x >> "$repo/README.md"
+  out=$(ORCA="$bin/orca" bash "$0" --preflight --root "$repo") && die "self-check: dirty tree passed preflight"
+  echo "$out" | grep -q '^tree: FAIL 1 changed' || die "self-check: preflight dirty: $out"
+  git -C "$repo" checkout -q README.md
+  printf '#!/usr/bin/env bash\necho 1.3.9\n' > "$tmp/old-orca"; chmod +x "$tmp/old-orca"
+  out=$(ORCA="$tmp/old-orca" bash "$0" --preflight --root "$repo") && die "self-check: old orca passed"
+  echo "$out" | grep -q "^orca: FAIL version '1.3.9'" || die "self-check: preflight old orca: $out"
+  mkdir -p "$tmp/plain"
+  out=$(ORCA="$bin/orca" bash "$0" --preflight --root "$tmp/plain") && die "self-check: non-git dir passed"
+  echo "$out" | grep -q '^git repo: FAIL' || die "self-check: preflight non-git: $out"
+
+  echo "init.sh self-check: ok (5 checks)"
 }
 
 if [ "${1:-}" = "--self-check" ]; then
   self_check
+elif [ "${1:-}" = "--preflight" ]; then
+  shift; preflight "$@"
 else
   run_init "$@"
 fi

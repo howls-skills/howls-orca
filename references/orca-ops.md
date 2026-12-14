@@ -107,11 +107,9 @@ Also:
 
 ## 5. Closing panes and cleaning up
 
-Close a pane as soon as its role has no work left (`ba` closes right after Gate 1 approval): steps 1–2 for that pane only. At run end (only after the final integration check is green), using literal values from `team.env` and `board.md`:
+Close a pane as soon as its role has no work left (`ba` closes right after Gate 1 approval): `orca terminal close --terminal <H> --json` for that pane only, then mark it `closed` in `board.md`. At run end (only after the final integration check is green):
 
-1. Check `git -C <wt> status --short` for every `<ROOT>/.howl/.wt/<slug>-*`, skipping the integration worktree `<ROOT>/.howl/.wt/<slug>-int`; skip and report any dirty worktree.
-2. Close each pane marked `open` (`orca terminal close --terminal <H> --json`) and mark `closed`; mark `agent:<name>` rows closed; stop the watchdog background task if one was started.
-3. Run `git worktree remove <wt>` for each clean worktree from step 1, skipping `<ROOT>/.howl/.wt/<slug>-int` (never `--force`; report any error verbatim).
-4. Run `git -C <ROOT> branch -d <side branch>` for removed worktrees, skipping `<ROOT>/.howl/.wt/<slug>-int`'s branch (`<INTEGRATION>`) (never `-D`; keep and report unmerged branches).
-5. Keep `<INTEGRATION>` (`feat/<slug>`, and `<ROOT>/.howl/.wt/<slug>-int` when used) and `<TEAM>`; merging into `<BASE>` and pushing belong to the user.
-6. Record in `## Decisions` / ledger: `worktree: removed n / kept n (reason)`, side branches deleted / kept.
+1. `bash <SKILL_DIR>/scripts/cleanup.sh --slug <slug> --root <ROOT>` prints the plan (read-only): every `open` pane of `board.md`, every `<slug>-dev-<n>` / `<slug>-devops` worktree with `remove` or `keep (dirty | not a worktree)`, every side branch with `branch -d` or `keep (not merged)`. `<slug>-int`, `<INTEGRATION>`, `<TEAM>` and worktrees of other slugs sharing the prefix are never touched.
+2. Same command with `--apply`: closes those panes and marks them `closed`, `git worktree remove` (never `--force`), `git branch -d` (never `-D`); errors are printed verbatim and exit 1.
+3. By hand: mark `agent:<name>` rows closed; stop the watchdog background task if one was started. Merging into `<BASE>` and pushing belong to the user.
+4. Copy the last line (`cleanup <slug>: panes closed n/m · worktree: removed n / kept n (reason) · branches: deleted n / kept n`) to `## Decisions` / the ledger.
