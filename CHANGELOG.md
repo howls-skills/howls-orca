@@ -4,6 +4,15 @@ Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semant
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-15
+
+### Changed
+
+- Brief mẫu trong `references/templates.md` trỏ SRS và design tới `.howl/ba/srs/<slug>.html`, `.howl/ba/design/<slug>.html`; file `.md` của run cũ vẫn được đọc nguyên trạng.
+- Brief `BA-<slug>` dặn BA viết SRS và design dạng HTML theo `references/html-doc.md` của `howls-lib`: có đoạn tóm tắt dễ hiểu và sơ đồ Mermaid kèm chú thích.
+- Brief `REPORT` dặn tester ghi đường dẫn báo cáo `Report_*.html` và, khi tính năng có giao diện, chụp màn hình tính năng đã hoàn thành vào `.howl/pm/reports/<slug>.assets/`; `assets/worker.md` cho phép tester ghi vào thư mục ảnh đó khi brief ghi trong `May edit`.
+- Khối `### Return — orca <slug>` gửi về `pm-orchestrate` nêu báo cáo tester và thư mục ảnh để PM hoàn thiện báo cáo run `.howl/pm/reports/<slug>.html`.
+
 ## [4.2.0] - 2026-12-14
 
 ### Added

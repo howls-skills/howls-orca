@@ -13,7 +13,7 @@ Workers start with a clean context: point at files rather than copying content, 
 - Current state: read <TEAM>/context.md · <earlier tasks merged / decided constraints> (tester: behaviour only, no context.md)
 - Change: <the task row verbatim | BA scope + Step 0.5 answers | review range + axis | bug batch rows | feature to test>
 - May edit: <paths> · Must not edit: <paths> · Worktree / branch: <path> / <branch | none>
-- Sources: <ROOT>/.howl/ba/srs/<slug>.md §<n> · <ROOT>/.howl/ba/design/<slug>.md §<n> | none
+- Sources: <ROOT>/.howl/ba/srs/<slug>.html §<n> · <ROOT>/.howl/ba/design/<slug>.html §<n> (an older run's `.md` as it is) | none
 - App: <test URL | local command> · Browser: <orca (profile <id>) | playwright>   (tester or runtime bug repro only)
 - Prepare: <git merge <INTEGRATION> | nothing>
 - Verify: <fast targeted test + typecheck command, honouring the user's and repo's test-run limits> · report lines: <the ID table's lines>
@@ -24,7 +24,7 @@ Workers start with a clean context: point at files rather than copying content, 
 
 | ID | Pane | Skill | When | Notes / report lines |
 |---|---|---|---|---|
-| `BA-<slug>` | `ba` (`auto-neon`) | `ba-srs`, optional `ba-design`, `ba-ui` | before Gate 1 (when BA docs needed) | cwd `<ROOT>`, writes `.howl/ba/*` drafts only, **no commit**; M/CRUD single-module writes 1 SRS with inline `## Technical notes & Test seams` (+ `DESIGN.md` diff if UI); L writes SRS + Design (+ `DESIGN.md` diff); returns counts + open questions with `Recommended:` |
+| `BA-<slug>` | `ba` (`auto-neon`) | `ba-srs`, optional `ba-design`, `ba-ui` | before Gate 1 (when BA docs needed) | cwd `<ROOT>`, writes `.howl/ba/*` drafts only, **no commit**; SRS `.howl/ba/srs/<slug>.html` and design `.howl/ba/design/<slug>.html` are HTML per `howls-lib` `references/html-doc.md` (plain-language summary, Mermaid figures with captions); M/CRUD single-module writes 1 SRS with inline `## Technical notes & Test seams` (+ `DESIGN.md` diff if UI); L writes SRS + Design (+ `DESIGN.md` diff); returns counts + open questions with `Recommended:` |
 | `T-nn` | `dev-k` | `dev-implement` | every code task | vertical slice; targeted `Verify` command (§ 1 Verify); no `.howl/dev/plans/` file; literal `RED: <cmd> exit <n>` and `GREEN: <cmd> exit 0` lines; commits on worktree branch |
 | `REVIEW-SPEC` | reviewer 1 (parallel) | `dev-review review --axis spec` | after all dev tasks merge | cwd `<ROOT>`, read-only; `git diff <BASE>...<INTEGRATION>` vs SRS, Design, `DESIGN.md`; **≤400 words**; findings `block` / `nit` |
 | `REVIEW-STD` | reviewer 2 (parallel) | `dev-review review --axis standards` | after all dev tasks merge | cwd `<ROOT>`, read-only; `git diff <BASE>...<INTEGRATION>` vs repo standards, `security.md`, Fowler smell baseline; **≤400 words** |
@@ -34,7 +34,7 @@ Workers start with a clean context: point at files rather than copying content, 
 | `TC-<module>` | `tester-k` | `tester-testcase` | tester on | level from `Team:` (`happy` uses fast-path); SRS + design only |
 | `RUN-<feature>` | `tester-k` | `tester-run`, `tester-evidence` | tester on | App + Browser; bug batch `bug-NN` assigned by PM |
 | `RETEST-NN` | same `tester-k` | `tester-run retest fix-NN` | tester on | updates bug batch status |
-| `REPORT` | `tester-1` | `tester-report` | tester on | acceptance verdict |
+| `REPORT` | `tester-1` | `tester-report` | tester on | acceptance verdict; tester report `Report_*.html` path; UI change → screenshots of the finished feature (real screens, Orca browser or reused evidence, no secrets) saved to `<ROOT>/.howl/pm/reports/<slug>.assets/` (in `May edit`), file names listed in the output; no UI → none |
 | `OPS-PIPE` | `devops` | `devops-pipeline` | devops on | gates lint / build / unit + C1 |
 | `OPS-ENV`, `OPS-DEPLOY-<feature>` | `devops` | `devops-deploy`, `devops-monitor` | devops on | test environment only |
 | `DOCS` | `dev-k` | `dev-docs` | optional | cwd `<ROOT>`, CHANGELOG `[Unreleased]` + owned README sections |

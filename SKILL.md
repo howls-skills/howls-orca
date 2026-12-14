@@ -3,7 +3,7 @@ name: pm-orca
 description: 'PM role on Orca: Claude plans and gates, BA runs on an agy Neon pane, dev/tester/devops run on agy/codex panes or muse, merge.sh verifies and merges. Triggers: "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev".'
 argument-hint: <feature to build>
 metadata:
-  version: 4.2.0
+  version: 4.3.0
 ---
 
 # pm-orca
@@ -46,7 +46,7 @@ When `pm-orchestrate` chooses `executor: pm-orca` (pre-flight: § 0.1), it owns 
 - **Before Gate 1**: run `init.sh --slug <slug>` (no branch switch), open the `ba` pane (`agy` `auto-neon`) and run `BA-<slug>` with Step 0.5 answers + `<TEAM>/context.md`; return the draft paths to `pm-orchestrate` for Gate 1.
 - **After Gate 1**: close the `ba` pane, run `init.sh --slug <slug> --branch` (or `--keep-branch`; if `<ROOT>` is busy on another run's branch, use an integration worktree per orca-ops.md § 4), then execute Flow steps 5–7 (Frontier DAG, `merge.sh`, parallel 2-axis review, optional Tester / DevOps).
 - **Single source of state**: skip `plan.md`; `<TEAM>/board.md` holds ONLY `## Panes` (tasks, rulings and decisions live solely in `.howl/pm/runs/<slug>.md`).
-- **End of build/test**: clean up (orca-ops.md § 5) and return `### Return — orca <slug>` (≤20 lines); `pm-orchestrate` continues at Step 5 (Gate 2).
+- **End of build/test**: clean up (orca-ops.md § 5) and return `### Return — orca <slug>` (≤20 lines) naming the tester report and the screenshots in `.howl/pm/reports/<slug>.assets/` for the run report `.howl/pm/reports/<slug>.html`; `pm-orchestrate` continues at Step 5 (Gate 2).
 
 ## Configuration
 
