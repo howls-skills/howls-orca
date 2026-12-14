@@ -34,7 +34,7 @@
 #   pane.sh find   <tabId>:<leafId>                      → HANDLE=<handle> STATE=live|orphaned (0) | STATE=lost (2)
 #                                                        (an unmounted tab is switched to, i.e. brought on screen, before it counts as orphaned)
 #   pane.sh anchor <tabId> [<handle to skip> ...]        → shallowest pane of the tab's layout tree (2 = unknown)
-#   pane.sh --self-check                                 runs the filters and parsers on tests/fixtures/*
+#   pane.sh --self-check                                 runs the filters and parsers on scripts/fixtures/*
 # The script does the waiting; the PM calls it once and never polls.
 set -uo pipefail
 
@@ -425,7 +425,7 @@ anchor_pane() {
 }
 
 self_check() {
-  local fx="$HERE/../tests/fixtures" n=0
+  local fx="$HERE/fixtures" n=0  # beside the script: installs copy scripts/ but not tests/
   t() { # t <name> <file> <expected> <jq args...>
     local name=$1 file=$2 want=$3 got; shift 3
     [ -f "$fx/$file" ] || { echo "skip $name (no $file)"; return; }

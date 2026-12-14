@@ -2,6 +2,17 @@
 
 Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- `scripts/init.sh --preflight [--root <ROOT>] [--slug <slug>]`: kiểm tra Phase 0.1 chỉ đọc (git repo, `jq`, `git`, `orca` ≥ 1.4, cây sạch ngoài `.howl/`, `board.md` đã có), một dòng mỗi kiểm tra và dòng `preflight: ok` / `preflight: n problem(s)`.
+- `scripts/cleanup.sh --slug <slug> [--root <ROOT>] [--apply]`: dọn cuối run theo `references/orca-ops.md` § 5 — mặc định chỉ in kế hoạch; `--apply` đóng pane `open` trong `board.md`, gỡ worktree `<slug>-dev-<n>` / `<slug>-devops` sạch (không `--force`), `git branch -d` nhánh đã merge (không `-D`); không đụng `<slug>-int`, nhánh tích hợp, `<TEAM>` và worktree của slug khác trùng tiền tố; in dòng tổng kết để chép vào ledger.
+
+### Fixed
+
+- `pane.sh --self-check` hỏng ở bản cài (`install.sh` chỉ chép `scripts/`, không chép `tests/`): dời fixture từ `tests/fixtures/` sang `scripts/fixtures/`, self-check đọc `$HERE/fixtures`.
+
 ## [4.1.0] - 2026-12-11
 
 Sửa các lỗ hổng vận hành của script và tài liệu rút ra từ đợt audit 9 run thật ngày 9–11/12. Đã thử trên Orca 1.4.302, agy 1.5.16 (`pane.sh --self-check` 93 filter với fixture màn hình `agy` thật, `merge.sh --self-check` 22 ca, `init.sh --self-check` 4 kiểm tra).

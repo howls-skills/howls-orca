@@ -18,7 +18,7 @@ Plugin chứa skill **`pm-orca`** — vai PM của bộ **howls-team** chạy tr
 5. **Frontier DAG + `merge.sh`**: task nào hết phụ thuộc và không trùng `May edit` với task đang làm hoặc đang sửa được bắn ngay (tối đa 3); mỗi task xong PM chạy `scripts/merge.sh`: kiểm worktree sạch, mọi file đổi nằm trong `May edit`, report kết thúc bằng `STATUS: DONE`, chạy lại targeted `Verify`, `merge --no-ff`, kiểm lại trên nhánh tích hợp (đỏ thì tự gỡ merge), in ≤ 12 dòng.
 6. **Review 2 trục song song & cổng cuối**: sau khi các task dev merge hết, chạy song song `REVIEW-SPEC` ∥ `REVIEW-STD` (≤ 400 từ/trục), sửa gộp 1 brief `REVIEW-FIX-01`, rồi chạy 1 lần full `dev-review check` (full test suite + C1 ≥ 90% + lint + build).
 7. **Tester / DevOps (khi bật)**: `TC-<module>` (mức `happy` dùng fast-path) → `RUN-<feature>` → `FIX-NN` → `RETEST-NN` → `REPORT`.
-8. **Báo cáo ≤ 20 dòng & dọn dẹp**: đóng pane, gỡ worktree sạch. Merge vào nhánh gốc, push, tag, deploy prod chỉ khi bạn bảo.
+8. **Báo cáo ≤ 20 dòng & dọn dẹp**: `scripts/cleanup.sh --slug <slug>` in kế hoạch, `--apply` đóng pane, gỡ worktree sạch và nhánh đã merge. Merge vào nhánh gốc, push, tag, deploy prod chỉ khi bạn bảo.
 
 Brief mới không cần kết quả brief trước thì pane luôn được clear (`/clear`) trước khi giao; pane không clear được thì đóng và mở pane mới.
 
@@ -57,7 +57,7 @@ Orca tự cập nhật thường xuyên và JSON của CLI có thể đổi. Sau
 3. `pane.sh send` một câu không ghi file output → `REPORT=none`; giao `T-02` với timeout ngắn → `RESULT=timeout` → `pane.sh wait <H> <ms> <report>` → `RESULT=idle … REPORT=fresh`; chạy lại `scripts/merge.sh` lần nữa → vẫn `MERGED` (không merge lần hai).
 4. Mở pane `app - local` chạy một trang tĩnh, lấy URL bằng `orca ports`.
 5. Mở `tester-1`, brief dùng trình duyệt Orca với profile riêng, ra một ảnh bằng chứng khoanh đỏ.
-6. So output JSON thật của `split` / `send` / `wait` / `terminal list` với `tests/fixtures/` (shape đổi thì chép lại), chạy `bash scripts/pane.sh --self-check` và `bash scripts/merge.sh --self-check`, dọn pane + worktree, ghi bản Orca đã kiểm vào CHANGELOG.
+6. So output JSON thật của `split` / `send` / `wait` / `terminal list` với `scripts/fixtures/` (shape đổi thì chép lại), chạy `bash scripts/pane.sh --self-check` và `bash scripts/merge.sh --self-check`, dọn pane + worktree, ghi bản Orca đã kiểm vào CHANGELOG.
 
 ## Cài
 

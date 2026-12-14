@@ -82,8 +82,8 @@ When `pm-orchestrate` chooses `executor: pm-orca` (pre-flight: § 0.1), it owns 
 ## Phase 0 — Setup & opening panes
 
 ### 0.1 Pre-flight
-- Verify `git` repo (`git -C <ROOT> rev-parse --show-toplevel` — outside a git repo, do not use `pm-orca`; switch to `pm-orchestrate` with `executor: subagents`). Verify `jq`, `git`, `orca` CLI and Orca app ≥ 1.4. Check `git status --short` is clean outside `.howl/` (otherwise ask to commit/stash).
-- Existing `<TEAM>/board.md` → ask resume or new slug. Resume reads `board.md` + `team.env` (+ ledger / `plan.md`), runs `pane.sh find <Key>` per open pane, puts a `pane.sh wait` on every open pane whose ledger (or standalone `## Tasks`) task is `doing` / `IN_PROGRESS` (orca-ops.md § 3; never a second `send`) and skips `init.sh`.
+- `ORCA=<ORCA> bash <SKILL_DIR>/scripts/init.sh --preflight --root <ROOT> --slug <slug>` (read-only): git repo, `jq`, `git`, `orca` ≥ 1.4, tree clean outside `.howl/`. `git repo: FAIL` → do not use `pm-orca`; switch to `pm-orchestrate` with `executor: subagents`. `tree: FAIL` → ask to commit/stash. Other `FAIL` → name what is missing and stop.
+- `board: exists` (an existing `<TEAM>/board.md`) → ask resume or new slug. Resume reads `board.md` + `team.env` (+ ledger / `plan.md`), runs `pane.sh find <Key>` per open pane, puts a `pane.sh wait` on every open pane whose ledger (or standalone `## Tasks`) task is `doing` / `IN_PROGRESS` (orca-ops.md § 3; never a second `send`) and skips `init.sh`.
 
 ### 0.2 Initialize `<TEAM>` (ONE command)
 
