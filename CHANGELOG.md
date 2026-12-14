@@ -4,6 +4,8 @@ Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semant
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-14
+
 ### Added
 
 - `scripts/init.sh --preflight [--root <ROOT>] [--slug <slug>]`: kiểm tra Phase 0.1 chỉ đọc (git repo, `jq`, `git`, `orca` ≥ 1.4, cây sạch ngoài `.howl/`, `board.md` đã có), một dòng mỗi kiểm tra và dòng `preflight: ok` / `preflight: n problem(s)`.
