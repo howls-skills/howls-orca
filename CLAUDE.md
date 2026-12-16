@@ -1,6 +1,6 @@
 # howls-orca
 
-Plugin `howls-orca` (repo + directory keep this name) contains one skill named `pm-orca` (`SKILL.md` at the root, `name: pm-orca`); the `howls-skills` marketplace lives in its own repo: https://github.com/howls-skills/howls-skills-marketplace (backup on scm.howlpendragon.io.vn). Skills are installed with that repo's `install.sh`.
+Plugin `howls-orca` (repo + directory keep this name) contains one skill named `pm-orca` (`SKILL.md` at the root, `name: pm-orca`); the `howls-skills` marketplace lives in its own repo: https://github.com/howls-skills/howls-skills-marketplace. Skills are installed with that repo's `install.sh`.
 
 ## Version source
 
