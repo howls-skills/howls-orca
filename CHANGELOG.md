@@ -4,6 +4,13 @@ Format theo [Keep a Changelog](https://keepachangelog.com), version theo [Semant
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-17
+
+### Changed
+
+- **BREAKING:** brief `DOCS` là bắt buộc, chạy một lần mỗi run sau lần merge cuối và trước Gate 2: dev chạy `dev-docs sync <slug>` trên nhánh tích hợp, build wiki và chạy `wiki.mjs check --base` tới khi đạt. Trước đây brief này là tuỳ chọn.
+- Khối `### Return — orca <slug>` và báo cáo cuối run nêu kết quả `wiki.mjs check`; pane và worktree chỉ được dọn sau khi bước tài liệu đạt.
+
 ## [4.3.0] - 2026-12-15
 
 ### Changed

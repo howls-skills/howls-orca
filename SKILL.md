@@ -3,7 +3,7 @@ name: pm-orca
 description: 'PM role on Orca: Claude plans and gates, BA runs on an agy Neon pane, dev/tester/devops run on agy/codex panes or muse, merge.sh verifies and merges. Triggers: "làm PM", "điều phối team", "chạy team orca", "pm-orca", "howls-orca", "gọi thẳng dev".'
 argument-hint: <feature to build>
 metadata:
-  version: 4.3.0
+  version: 5.0.0
 ---
 
 # pm-orca
@@ -38,7 +38,7 @@ Empty or unreplaced → read the request from the user's message. Still unclear 
 5. **Frontier DAG execution.** Dispatch any task whose `depends` are `MERGED` and whose `May edit` does not overlap an `IN_PROGRESS` or `CHANGES` task, up to `MAX_PARALLEL` (§ Configuration). Every brief carries `Current state: read <TEAM>/context.md` + pointers (never copies). On `RESULT=idle REPORT=fresh` with `STATUS: DONE`, run `merge.sh` (orca-ops.md § 4): it checks scope and report, re-runs the targeted `Verify`, merges into `<INTEGRATION>` and checks the merged tip. On `MERGED`, immediately dispatch newly unblocked frontier tasks.
 6. **Parallel 2-axis integration review & final check.** Once all dev tasks are merged, launch TWO parallel reviewers (`REVIEW-SPEC` ∥ `REVIEW-STD`, ≤400 words each) on `git diff <BASE>...<INTEGRATION>` (two parallel `opus` subagents or two panes on a provider other than the coder). Route all `block` findings into ONE fix brief `REVIEW-FIX-01` → `merge.sh`. Then run ONE final `dev-review check` (full test suite + C1 ≥ 90% + lint + typecheck + build + parity). For a `hard` task whose contract blocks downstream slices, you may optionally run `REVIEW-T-nn` right after that task merges.
 7. **Test and deploy (only when switched on in `Team:`).** Start `TC-<module>` in parallel once Gate 1 passes (`happy` fast-path by default unless `normal`/`carefully`). DevOps on → `OPS-PIPE`, `OPS-ENV`, `OPS-DEPLOY-<feature>`; DevOps off + Tester on → `--no-wait` pane `app - local` (URL via `orca ports`). On `ready`, run `RUN-<feature>` → bugs → `FIX-NN` to the owning dev pane → `RETEST-NN` to the same tester (≤3 rounds; round 3 escalates tier). End with `REPORT`.
-8. **Report + cleanup.** Confirm `git log --oneline <BASE>..<INTEGRATION>` and `git diff --stat <BASE>...<INTEGRATION>`, clean up (orca-ops.md § 5), and print ≤20 lines: files · verify commands + exit codes · tasks done · review / tests / bugs · panes closed · worktrees removed / kept. Merging into `<BASE>`, pushing, tagging and prod deploy happen only on explicit user request.
+8. **Docs + report + cleanup.** Once the last task is merged, run `DOCS` (templates.md § 1) and wait until its `wiki.mjs check` exits 0. Confirm `git log --oneline <BASE>..<INTEGRATION>` and `git diff --stat <BASE>...<INTEGRATION>`, clean up (orca-ops.md § 5), and print ≤20 lines: files · verify commands + exit codes · docs check line · tasks done · review / tests / bugs · panes closed · worktrees removed / kept. Merging into `<BASE>`, pushing, tagging and prod deploy happen only on explicit user request.
 
 ## Called by pm-orchestrate
 
@@ -46,7 +46,7 @@ When `pm-orchestrate` chooses `executor: pm-orca` (pre-flight: § 0.1), it owns 
 - **Before Gate 1**: run `init.sh --slug <slug>` (no branch switch), open the `ba` pane (`agy` `auto-neon`) and run `BA-<slug>` with Step 0.5 answers + `<TEAM>/context.md`; return the draft paths to `pm-orchestrate` for Gate 1.
 - **After Gate 1**: close the `ba` pane, run `init.sh --slug <slug> --branch` (or `--keep-branch`; if `<ROOT>` is busy on another run's branch, use an integration worktree per orca-ops.md § 4), then execute Flow steps 5–7 (Frontier DAG, `merge.sh`, parallel 2-axis review, optional Tester / DevOps).
 - **Single source of state**: skip `plan.md`; `<TEAM>/board.md` holds ONLY `## Panes` (tasks, rulings and decisions live solely in `.howl/pm/runs/<slug>.md`).
-- **End of build/test**: clean up (orca-ops.md § 5) and return `### Return — orca <slug>` (≤20 lines) naming the tester report and the screenshots in `.howl/pm/reports/<slug>.assets/` for the run report `.howl/pm/reports/<slug>.html`; `pm-orchestrate` continues at Step 5 (Gate 2).
+- **End of build/test**: after the last merge run `DOCS` (templates.md § 1; `pm-orchestrate` rule 10), clean up (orca-ops.md § 5) and return `### Return — orca <slug>` (≤20 lines) naming the `DOCS` check line, the tester report and the screenshots in `.howl/pm/reports/<slug>.assets/` for the run report `.howl/pm/reports/<slug>.html`; `pm-orchestrate` continues at Step 5 (Gate 2).
 
 ## Configuration
 

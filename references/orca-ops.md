@@ -107,7 +107,7 @@ Also:
 
 ## 5. Closing panes and cleaning up
 
-Close a pane as soon as its role has no work left (`ba` closes right after Gate 1 approval): `orca terminal close --terminal <H> --json` for that pane only, then mark it `closed` in `board.md`. At run end (only after the final integration check is green):
+Close a pane as soon as its role has no work left (`ba` closes right after Gate 1 approval): `orca terminal close --terminal <H> --json` for that pane only, then mark it `closed` in `board.md`. At run end (only after the final integration check and the `DOCS` check are green):
 
 1. `bash <SKILL_DIR>/scripts/cleanup.sh --slug <slug> --root <ROOT>` prints the plan (read-only): every `open` pane of `board.md`, every `<slug>-dev-<n>` / `<slug>-devops` worktree with `remove` or `keep (dirty | not a worktree)`, every side branch with `branch -d` or `keep (not merged)`. `<slug>-int`, `<INTEGRATION>`, `<TEAM>` and worktrees of other slugs sharing the prefix are never touched.
 2. Same command with `--apply`: closes those panes and marks them `closed`, `git worktree remove` (never `--force`), `git branch -d` (never `-D`); errors are printed verbatim and exit 1.

@@ -37,7 +37,7 @@ Workers start with a clean context: point at files rather than copying content, 
 | `REPORT` | `tester-1` | `tester-report` | tester on | acceptance verdict; tester report `Report_*.html` path; UI change → screenshots of the finished feature (real screens, Orca browser or reused evidence, no secrets) saved to `<ROOT>/.howl/pm/reports/<slug>.assets/` (in `May edit`), file names listed in the output; no UI → none |
 | `OPS-PIPE` | `devops` | `devops-pipeline` | devops on | gates lint / build / unit + C1 |
 | `OPS-ENV`, `OPS-DEPLOY-<feature>` | `devops` | `devops-deploy`, `devops-monitor` | devops on | test environment only |
-| `DOCS` | `dev-k` | `dev-docs` | optional | cwd `<ROOT>`, CHANGELOG `[Unreleased]` + owned README sections |
+| `DOCS` | `dev-k` | `dev-docs sync <slug>` | **mandatory**, once per run after the last merge, before Gate 2 (standalone: Flow step 8) | cwd `<ROOT>` on `<INTEGRATION>` (busy `<ROOT>`: `<IT>`, orca-ops.md § 4); wiki pages citing what changed, changelog bullets per `dev-docs` rule 6, owned README sections; then `node <lib>/wiki.mjs build` and `node <lib>/wiki.mjs check --base <BASE>` until exit 0 (`<lib>` = `howls-lib` `scripts/`; no `.howl/index.html`: skip the build, the check applies the changelog rule only); commits on `<INTEGRATION>`; returns bullets added per section, pages updated, the check's last line |
 
 ## 2. Plan — `<TEAM>/plan.md` (standalone `pm-orca` only)
 
